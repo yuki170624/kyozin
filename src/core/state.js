@@ -1,0 +1,120 @@
+import * as THREE from 'three';
+
+export function createInitialPlayerState() {
+  return {
+    x: 0,
+    y: 22,
+    z: 118,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    yaw: 0,
+    roll: 0,
+    pitch: 0,
+    onGround: false,
+    wallRunning: false,
+    wallNormal: new THREE.Vector3(),
+    hp: 100,
+    maxHp: 100,
+    invuln: 0,
+    gas: 100,
+    maxGas: 100,
+    bladeDur: 100,
+    spareBlades: 5,
+    weapon: 0,
+    spears: 6,
+    maxSpears: 6,
+    slashCd: 0,
+    slashAnim: 0,
+    slashCombo: 0,
+    dodgeCd: 0,
+    spiralCd: 0,
+    spiralTimer: 0,
+    spiralDir: new THREE.Vector3(),
+    spiralHits: new Set(),
+    flashCd: 0,
+    ult: 0,
+    ultTimer: 0,
+    ultStepCd: 0,
+    wireL: {
+      active: false,
+      x: 0,
+      y: 0,
+      z: 0,
+      restLen: 0,
+      titan: null,
+      partKey: null,
+      offset: new THREE.Vector3(),
+      fireTime: 0,
+    },
+    wireR: {
+      active: false,
+      x: 0,
+      y: 0,
+      z: 0,
+      restLen: 0,
+      titan: null,
+      partKey: null,
+      offset: new THREE.Vector3(),
+      fireTime: 0,
+    },
+  };
+}
+
+export function createGameState() {
+  return {
+    appState: 'title', // 'title' | 'playing' | 'paused' | 'result'
+    isPointerLocked: false,
+    mouseOnlyMode: false,
+    keys: {},
+    mouseDrag: { down: false, lastX: 0, lastY: 0 },
+
+    // Camera state
+    camYaw: 0,
+    camPitch: 0.14,
+    camRoll: 0,
+    camFov: 74,
+    camZoomOffset: 0,
+    screenShake: 0,
+    titleOrbitAngle: 0.45,
+
+    // Mission & timing
+    selectedStage: 1,
+    wave: 1,
+    missionTime: 0,
+    topSpeedKmh: 0,
+    kills: 0,
+    crits: 0,
+    justEvades: 0,
+    hitstop: 0,
+    slowMoTimer: 0,
+    impactTimer: 0,
+    damageFlash: 0,
+    elapsedTime: 0,
+
+    // Progression
+    bestRecord: null,
+    forgeFromTitle: true,
+    prog: {
+      level: 1,
+      exp: 0,
+      expToNext: 100,
+      mats: { iron: 6, crystal: 3, core: 1 },
+      unlocked: [true, true, true], // All 3 usable out of the box or upgradable in forge for maximum fun!
+      wepLv: [1, 1, 1],
+    },
+
+    // World & entities
+    player: createInitialPlayerState(),
+    buildings: [], // { minX, maxX, minY, maxY, minZ, maxZ, height, roofY, isWall }
+    resupplySpots: [], // { x, z, r, beacon }
+    titans: [],
+    boulders: [],
+    spears3D: [],
+    lockState: { active: false, titan: null, partKey: 'nape' },
+    hookPreview: null, // { point, titan, partKey, dist }
+    sweetSpot: { visible: false, inSweet: false, dist: 999, ratio: 1, behind: false },
+    nearDanger: false,
+    resupplied: false,
+  };
+}

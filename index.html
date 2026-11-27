@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>AERO // SLAYER — AAA 3D立体機動アクション</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,600;0,700;1,700&family=Dela+Gothic+One&family=Noto+Sans+JP:wght@500;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./src/ui/styles.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.168.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.168.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Screen FX Overlays -->
+  <div id="speedlines"></div>
+  <div id="fx-impact"></div>
+  <div id="fx-damage"></div>
+  <div id="fx-slow"></div>
+  <div id="fx-crit"></div>
+  <div id="fx-flash"></div>
+  <div id="fx-ult"></div>
+
+  <!-- Manga Cut-In Banner -->
+  <div id="cutin-banner">
+    <div class="cutin-stripe"></div>
+    <div id="cutin-title">奥義 // 蒼穹乱舞!!</div>
+    <div id="cutin-sub">SKY TEMPEST ACTIVATED</div>
+  </div>
+  <div id="fx-layer"></div>
+
+  <!-- Dynamic UI Containers populated by screens.js & hud.js -->
+  <div id="title-screen"></div>
+  <div id="hud" class="hidden"></div>
+  <div id="lock-prompt" class="hidden"></div>
+  <div id="pause-modal" class="modal-bg hidden"></div>
+  <div id="forge-modal" class="modal-bg hidden"></div>
+  <div id="result-modal" class="modal-bg hidden"></div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
