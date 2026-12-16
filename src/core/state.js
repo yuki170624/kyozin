@@ -14,8 +14,10 @@ export function createInitialPlayerState() {
     onGround: false,
     wallRunning: false,
     wallNormal: new THREE.Vector3(),
-    hp: 100,
-    maxHp: 100,
+    hp: 160,
+    maxHp: 160,
+    downed: false,
+    reviveProgress: 0,
     invuln: 0,
     gas: 100,
     maxGas: 100,
@@ -36,6 +38,14 @@ export function createInitialPlayerState() {
     ult: 0,
     ultTimer: 0,
     ultStepCd: 0,
+    wireOnTitanTime: 0,
+    hazard: {
+      type: null, // null | 'grabbed' | 'wire_grabbed' | 'slammed'
+      titan: null,
+      timer: 0,
+      maxTimer: 0,
+      struggle: 0,
+    },
     wireL: {
       active: false,
       x: 0,
@@ -78,7 +88,7 @@ export function createGameState() {
     screenShake: 0,
     titleOrbitAngle: 0.45,
 
-    // Mission & timing
+    // Raid & timing
     selectedStage: 1,
     wave: 1,
     missionTime: 0,
@@ -86,26 +96,39 @@ export function createGameState() {
     kills: 0,
     crits: 0,
     justEvades: 0,
+    revives: 0,
+    squadDamage: 0,
+    defeatReason: null, // null | 'devoured' | 'slain'
     hitstop: 0,
     slowMoTimer: 0,
     impactTimer: 0,
     damageFlash: 0,
     elapsedTime: 0,
 
-    // Progression
+    // Best records per raid (zero leveling/grinding)
     bestRecord: null,
-    forgeFromTitle: true,
     prog: {
-      level: 1,
-      exp: 0,
-      expToNext: 100,
-      mats: { iron: 6, crystal: 3, core: 1 },
-      unlocked: [true, true, true], // All 3 usable out of the box or upgradable in forge for maximum fun!
-      wepLv: [1, 1, 1],
+      unlocked: [true, true, true],
     },
 
     // World & entities
     player: createInitialPlayerState(),
+    allies: [], // Live AI voxel squadmates with HP, downed state & revive beacons
+    remotePlayers: new Map(), // Online peerId -> remote player state & voxel rig
+    net: {
+      active: false,
+      role: 'offline', // 'offline' | 'host' | 'guest'
+      roomCode: '',
+      myId: '',
+      myName: '兵士',
+      myColor: 0x2ad4ff,
+      peers: [], // [{ id, name, color, isHost, pingMs, hp, maxHp, downed }]
+      pingMs: 0,
+      syncHz: 35,
+      status: 'オフライン',
+      bossScaleMul: 1.0,
+      playerCount: 1,
+    },
     buildings: [], // { minX, maxX, minY, maxY, minZ, maxZ, height, roofY, isWall }
     resupplySpots: [], // { x, z, r, beacon }
     titans: [],
@@ -115,6 +138,8 @@ export function createGameState() {
     hookPreview: null, // { point, titan, partKey, dist }
     sweetSpot: { visible: false, inSweet: false, dist: 999, ratio: 1, behind: false },
     nearDanger: false,
+    dangerText: '',
+    reviveState: { active: false, ally: null, progress: 0 },
     resupplied: false,
   };
 }

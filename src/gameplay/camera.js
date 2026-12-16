@@ -118,14 +118,14 @@ export function updateCamera(rawDt, state, camera) {
     camera.position.set(camX, camY, camZ);
     camera.up.set(0, 1, 0);
     _lookTarget.set(
-      1.8 + Math.sin(a * 0.5) * 1.2,
-      15.8 + Math.cos(a * 0.4) * 0.5,
-      -26.0
+      1.2 + Math.sin(a * 0.5) * 1.4,
+      27.5 + Math.cos(a * 0.4) * 0.8,
+      -42.0
     );
     camera.lookAt(_lookTarget);
 
-    if (Math.abs(camera.fov - 50) > 0.05) {
-      camera.fov = THREE.MathUtils.lerp(camera.fov, 50, 1 - Math.exp(-4 * dt));
+    if (Math.abs(camera.fov - 56) > 0.05) {
+      camera.fov = THREE.MathUtils.lerp(camera.fov, 56, 1 - Math.exp(-4 * dt));
       camera.updateProjectionMatrix();
     }
     return;

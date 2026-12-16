@@ -6,15 +6,15 @@ import * as THREE from 'three';
 // ribbons, Thunder Spear plasma/lightning detonations, and sunlit embers.
 // ============================================================================
 
-const SMOKE_POOL_SIZE = 720;
-const SPARK_POOL_SIZE = 960;
-const EMBER_COUNT = 220;
-const SLASH_POOL_SIZE = 28;
-const RING_POOL_SIZE = 24;
-const SPHERE_POOL_SIZE = 12;
-const BOLT_POOL_SIZE = 20;
+const SMOKE_POOL_SIZE = 440;
+const SPARK_POOL_SIZE = 560;
+const EMBER_COUNT = 140;
+const SLASH_POOL_SIZE = 24;
+const RING_POOL_SIZE = 20;
+const SPHERE_POOL_SIZE = 10;
+const BOLT_POOL_SIZE = 16;
 const BOLT_SEGMENTS = 8;
-const FLASH_LIGHT_POOL_SIZE = 4;
+const FLASH_LIGHT_POOL_SIZE = 3;
 
 // Reusable scratch objects (zero per-frame GC)
 const _v0 = new THREE.Vector3();

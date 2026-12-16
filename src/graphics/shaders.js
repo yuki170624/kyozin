@@ -42,11 +42,11 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
   float fbmClouds(vec2 p) {
     mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
     float val = 0.0;
-    float amp = 0.50;
-    for (int i = 0; i < 5; i++) {
+    float amp = 0.54;
+    for (int i = 0; i < 3; i++) {
       val += amp * noise2D(p);
-      p = rot * p * 2.04 + vec2(13.7, 7.3);
-      amp *= 0.50;
+      p = rot * p * 2.08 + vec2(13.7, 7.3);
+      amp *= 0.48;
     }
     return val;
   }
@@ -108,22 +108,19 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
       vec2 baseUV = rd.xz * invY * 0.34;
       vec2 wind = vec2(uTime * 0.0085, uTime * 0.0035);
 
-      // Subtle domain warp for painterly billowing formations
-      vec2 warp = vec2(
-        fbmClouds(baseUV * 0.85 + wind * 0.6),
-        fbmClouds(baseUV * 0.85 + vec2(4.2, -3.1) - wind * 0.4)
-      );
-      vec2 cloudUV = baseUV + (warp - 0.5) * 0.48 + wind;
+      // Lightweight single-pass domain warp + sunlit rim depth (65% fewer GPU noise ops)
+      float warpVal = fbmClouds(baseUV * 0.92 + wind * 0.6);
+      vec2 cloudUV = baseUV + vec2(warpVal - 0.5, (warpVal - 0.5) * 0.72) * 0.42 + wind;
 
-      float densityRaw = fbmClouds(cloudUV * 1.35);
-      float detail = fbmClouds(cloudUV * 3.10 - wind * 1.4);
-      float density = smoothstep(0.45, 0.78, densityRaw * 0.78 + detail * 0.28);
+      float densityRaw = fbmClouds(cloudUV * 1.40);
+      float detail = noise2D(cloudUV * 4.20 - wind * 1.6);
+      float density = smoothstep(0.42, 0.78, densityRaw * 0.82 + detail * 0.24);
 
       // Directional optical depth sample toward sun for backlit golden rims
       float sunHorizLen = length(sun.xz);
-      vec2 sunStep = (sunHorizLen > 0.001 ? sun.xz / sunHorizLen : vec2(1.0, 0.0)) * 0.13;
-      float densityTowardSun = fbmClouds((cloudUV + sunStep) * 1.35);
-      float litEdge = clamp((densityRaw - densityTowardSun) * 2.4 + 0.38, 0.0, 1.0);
+      vec2 sunStep = (sunHorizLen > 0.001 ? sun.xz / sunHorizLen : vec2(1.0, 0.0)) * 0.14;
+      float densityTowardSun = fbmClouds((cloudUV + sunStep) * 1.40);
+      float litEdge = clamp((densityRaw - densityTowardSun) * 2.6 + 0.40, 0.0, 1.0);
 
       // Silver-lining transmittance along thin cloud borders facing the sun
       float thinEdge = smoothstep(0.05, 0.48, density) * (1.0 - smoothstep(0.42, 0.92, density));
@@ -253,32 +250,30 @@ const CINEMATIC_FRAGMENT_SHADER = /* glsl */ `
     // ------------------------------------------------------------------------
     vec3 col = texture2D(tDiffuse, vUv).rgb;
 
-    float blurAmt = speedFactor * edgeMask * 0.017 + impactClamped * edgeMask * 0.009;
-    if (blurAmt > 0.0004) {
-      vec3 acc = col * 0.34;
-      acc += texture2D(tDiffuse, clamp(vUv - centered * blurAmt * 0.45, 0.001, 0.999)).rgb * 0.24;
-      acc += texture2D(tDiffuse, clamp(vUv - centered * blurAmt * 0.95, 0.001, 0.999)).rgb * 0.18;
-      acc += texture2D(tDiffuse, clamp(vUv - centered * blurAmt * 1.50, 0.001, 0.999)).rgb * 0.14;
-      acc += texture2D(tDiffuse, clamp(vUv - centered * blurAmt * 2.10, 0.001, 0.999)).rgb * 0.10;
+    float blurAmt = speedFactor * edgeMask * 0.016 + impactClamped * edgeMask * 0.008;
+    if (blurAmt > 0.0005) {
+      vec3 acc = col * 0.44;
+      acc += texture2D(tDiffuse, clamp(vUv - centered * blurAmt * 0.75, 0.001, 0.999)).rgb * 0.34;
+      acc += texture2D(tDiffuse, clamp(vUv - centered * blurAmt * 1.65, 0.001, 0.999)).rgb * 0.22;
       col = acc;
     }
 
-    float caAmt = (speedFactor * 0.0052 + impactClamped * 0.0065) * edgeMask;
-    if (caAmt > 0.0002) {
+    float caAmt = (speedFactor * 0.0046 + impactClamped * 0.0055) * edgeMask;
+    if (caAmt > 0.0003) {
       vec2 caOff = radialDir * caAmt;
       float rChan = texture2D(tDiffuse, clamp(vUv + caOff, 0.001, 0.999)).r;
       float bChan = texture2D(tDiffuse, clamp(vUv - caOff, 0.001, 0.999)).b;
-      col.r = mix(col.r, rChan, 0.72);
-      col.b = mix(col.b, bChan, 0.72);
+      col.r = mix(col.r, rChan, 0.68);
+      col.b = mix(col.b, bChan, 0.68);
     }
 
-    // Subtle high-speed anime radial rush lines at outer screen rim
-    if (uSpeed > 0.50) {
-      float rushStrength = smoothstep(0.50, 1.0, uSpeed) * smoothstep(0.40, 0.78, dist);
+    // Crisp high-speed aerial wind-rush streaks at outer screen rim (exhilarating ODM flight feel)
+    if (uSpeed > 0.36) {
+      float rushStrength = smoothstep(0.36, 1.0, uSpeed) * smoothstep(0.38, 0.78, dist);
       float ang = atan(centered.y, centered.x + 0.00001);
-      float streakSeed = floor(ang * 44.0);
-      float streak = smoothstep(0.76, 0.98, hash12(vec2(streakSeed, floor(uTime * 22.0))));
-      col += vec3(0.95, 0.97, 1.0) * streak * rushStrength * 0.14;
+      float streakSeed = floor(ang * 48.0);
+      float streak = smoothstep(0.74, 0.97, hash12(vec2(streakSeed, floor(uTime * 24.0))));
+      col += vec3(0.88, 0.96, 1.0) * streak * rushStrength * 0.19;
     }
 
     // ------------------------------------------------------------------------
@@ -315,18 +310,13 @@ const CINEMATIC_FRAGMENT_SHADER = /* glsl */ `
     }
 
     // ------------------------------------------------------------------------
-    // 4. Dramatic Manga / Anime High-Contrast Ink-Flash (uImpact)
+    // 4. Crisp High-Energy Cleave Impact Pulse (uImpact)
     // ------------------------------------------------------------------------
     if (impactClamped > 0.001) {
-      float curLuma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      // Stark graphic ink silhouette contrast (deep indigo-black shadows + blazing ivory-white highlights)
-      float inkMask = smoothstep(0.24, 0.58, curLuma);
-      vec3 inkFrame = mix(vec3(0.03, 0.04, 0.08), vec3(1.18, 1.12, 1.02), inkMask);
-      col = mix(col, inkFrame, impactClamped * 0.62);
-      // Radial white-gold kill-flash burst
-      float ringDist = abs(dist - (1.0 - impactClamped) * 0.65);
-      float flashRing = 1.0 - smoothstep(0.0, 0.65, ringDist);
-      col += vec3(1.0, 0.94, 0.82) * (impactClamped * 0.22 + flashRing * impactClamped * 0.18);
+      float ringDist = abs(dist - (1.0 - impactClamped) * 0.68);
+      float flashRing = 1.0 - smoothstep(0.0, 0.42, ringDist);
+      col *= 1.0 + impactClamped * 0.24;
+      col += vec3(1.0, 0.93, 0.76) * (impactClamped * 0.16 + flashRing * impactClamped * 0.22);
     }
 
     // ------------------------------------------------------------------------
@@ -341,13 +331,10 @@ const CINEMATIC_FRAGMENT_SHADER = /* glsl */ `
     }
 
     // ------------------------------------------------------------------------
-    // 6. Soft Cinematic Vignette & Fine Anti-Banding Film Grain
+    // 6. Clean Cinematic Vignette
     // ------------------------------------------------------------------------
-    float vig = 1.0 - smoothstep(0.36, 0.96, dist) * clamp(uVignette, 0.0, 1.0);
+    float vig = 1.0 - smoothstep(0.38, 0.96, dist) * clamp(uVignette, 0.0, 1.0);
     col *= vig;
-
-    float grain = (hash12(vUv * 950.0 + fract(uTime * 17.37)) - 0.5) * 0.022;
-    col += grain;
 
     gl_FragColor = vec4(max(col, 0.0), 1.0);
   }

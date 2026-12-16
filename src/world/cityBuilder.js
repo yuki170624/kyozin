@@ -1,6 +1,22 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CITY_R, WALL_H } from '../core/config.js';
+
+function mergeVoxelBoxes(specs) {
+  const parts = [];
+  for (let i = 0; i < specs.length; i++) {
+    const [w, h, d, x, y, z] = specs[i];
+    const b = new THREE.BoxGeometry(w, h, d);
+    const g = b.toNonIndexed();
+    b.dispose();
+    g.translate(x, y, z);
+    parts.push(g);
+  }
+  const merged = mergeGeometries(parts, false);
+  for (let i = 0; i < parts.length; i++) parts[i].dispose();
+  return merged;
+}
 
 // ============================================================================
 // Deterministic Seeded PRNG & Continuous 2D Noise / Ridged Fractal Engine
@@ -825,140 +841,83 @@ function createGnarledTrunkGeometry() {
 }
 
 /**
- * Overhanging pitched gable roof slopes with fascia thickness & soffits.
+ * Stepped Voxel Gable Roof Geometry (5 crisp stair-stepped voxel tiers!)
  */
 function createGableRoofGeometry() {
-  const ox = 0.58;
-  const oz = 0.57;
-  const eaveY = -0.05;
-  const ridgeY = 1.0;
-  const thick = 0.075;
-
-  const pos = [];
-  const uvs = [];
-
-  function pushQuad(a, b, c, d, u0, v0, u1, v1) {
-    pos.push(
-      a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2],
-      a[0], a[1], a[2], c[0], c[1], c[2], d[0], d[1], d[2]
-    );
-    uvs.push(u0, v0, u1, v0, u1, v1, u0, v0, u1, v1, u0, v1);
+  const tiers = 5;
+  const specs = [];
+  const ox = 1.18;
+  const oz = 1.14;
+  const tierH = 1.02 / tiers;
+  for (let i = 0; i < tiers; i++) {
+    const t = i / tiers;
+    const w = ox * (1.0 - t * 0.84);
+    const y = -0.02 + (i + 0.5) * tierH;
+    specs.push([w, tierH + 0.015, oz, 0, y, 0]);
   }
-
-  pushQuad([ox, eaveY, oz], [ox, eaveY, -oz], [0, ridgeY, -oz], [0, ridgeY, oz], 0, 0, 2, 1.5);
-  pushQuad([-ox, eaveY, -oz], [-ox, eaveY, oz], [0, ridgeY, oz], [0, ridgeY, -oz], 0, 0, 2, 1.5);
-  pushQuad([0, ridgeY - thick, oz], [0, ridgeY - thick, -oz], [ox, eaveY - thick, -oz], [ox, eaveY - thick, oz], 0, 0, 1, 1);
-  pushQuad([0, ridgeY - thick, -oz], [0, ridgeY - thick, oz], [-ox, eaveY - thick, oz], [-ox, eaveY - thick, -oz], 0, 0, 1, 1);
-  pushQuad([ox, eaveY - thick, oz], [ox, eaveY - thick, -oz], [ox, eaveY, -oz], [ox, eaveY, oz], 0, 0, 2, 0.12);
-  pushQuad([-ox, eaveY - thick, -oz], [-ox, eaveY - thick, oz], [-ox, eaveY, oz], [-ox, eaveY, -oz], 0, 0, 2, 0.12);
-  pushQuad([ox, eaveY - thick, oz], [ox, eaveY, oz], [0, ridgeY, oz], [0, ridgeY - thick, oz], 0, 0, 1, 0.15);
-  pushQuad([0, ridgeY - thick, oz], [0, ridgeY, oz], [-ox, eaveY, oz], [-ox, eaveY - thick, oz], 0, 0, 1, 0.15);
-  pushQuad([0, ridgeY - thick, -oz], [0, ridgeY, -oz], [ox, eaveY, -oz], [ox, eaveY - thick, -oz], 0, 0, 1, 0.15);
-  pushQuad([-ox, eaveY - thick, -oz], [-ox, eaveY, -oz], [0, ridgeY, -oz], [0, ridgeY - thick, -oz], 0, 0, 1, 0.15);
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.computeVertexNormals();
-  return geo;
+  specs.push([0.14, 0.12, oz + 0.04, 0, 1.02, 0]);
+  return mergeVoxelBoxes(specs);
 }
 
 /**
- * Triangular plaster/timber gable end walls flush with upper facade.
+ * Stepped Voxel Gable End Wall (flush stepped plaster blocks)
  */
 function createGableEndGeometry() {
-  const hx = 0.5;
-  const hz = 0.5;
-  const topY = 0.96;
-
-  const pos = new Float32Array([
-    -hx, 0, hz, hx, 0, hz, 0, topY, hz,
-    hx, 0, -hz, -hx, 0, -hz, 0, topY, -hz,
-  ]);
-  const uvs = new Float32Array([
-    0, 0, 1, 0, 0.5, 1,
-    0, 0, 1, 0, 0.5, 1,
-  ]);
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-  geo.computeVertexNormals();
-  return geo;
+  const tiers = 4;
+  const specs = [];
+  const tierH = 0.84 / tiers;
+  for (let i = 0; i < tiers; i++) {
+    const t = i / tiers;
+    const w = 1.0 * (1.0 - t * 0.78);
+    const y = (i + 0.5) * tierH;
+    specs.push([w, tierH + 0.01, 1.0, 0, y, 0]);
+  }
+  return mergeVoxelBoxes(specs);
 }
 
 /**
- * Steep pitched European Hip Roof for Merchant Guild Halls & Mansions.
+ * Stepped Voxel Hip / Pyramid Roof for Guild Halls & Mansions
  */
 function createHipRoofGeometry() {
-  const bx = 0.57;
-  const bz = 0.57;
-  const rz = 0.24;
-  const y0 = -0.04;
-  const y1 = 1.0;
-
-  const pos = [];
-  const uvs = [];
-
-  function tri(a, b, c, ua, va, ub, vb, uc, vc) {
-    pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
-    uvs.push(ua, va, ub, vb, uc, vc);
+  const tiers = 5;
+  const specs = [];
+  const tierH = 1.04 / tiers;
+  for (let i = 0; i < tiers; i++) {
+    const t = i / tiers;
+    const w = 1.16 * (1.0 - t * 0.78);
+    const d = 1.16 * (1.0 - t * 0.62);
+    const y = -0.02 + (i + 0.5) * tierH;
+    specs.push([w, tierH + 0.015, d, 0, y, 0]);
   }
-  function quad(a, b, c, d, uScale, vScale) {
-    tri(a, b, c, 0, 0, uScale, 0, uScale * 0.78, vScale);
-    tri(a, c, d, 0, 0, uScale * 0.78, vScale, uScale * 0.22, vScale);
-  }
-
-  quad([bx, y0, bz], [bx, y0, -bz], [0, y1, -rz], [0, y1, rz], 2.2, 1.5);
-  quad([-bx, y0, -bz], [-bx, y0, bz], [0, y1, rz], [0, y1, -rz], 2.2, 1.5);
-  tri([-bx, y0, bz], [bx, y0, bz], [0, y1, rz], 0, 0, 1.6, 0, 0.8, 1.4);
-  tri([bx, y0, -bz], [-bx, y0, -bz], [0, y1, -rz], 0, 0, 1.6, 0, 0.8, 1.4);
-  tri([-bx, y0, -bz], [bx, y0, -bz], [bx, y0, bz], 0, 0, 1, 0, 1, 1);
-  tri([-bx, y0, -bz], [bx, y0, bz], [-bx, y0, bz], 0, 0, 1, 1, 0, 1);
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.computeVertexNormals();
-  return geo;
+  return mergeVoxelBoxes(specs);
 }
 
 /**
- * Deep monumental tapered stone buttress for 56m Wall Maria.
+ * Stepped Voxel Spire Roof for Clock Towers & Keep Turrets
+ */
+function createVoxelSpireRoofGeometry() {
+  const tiers = 5;
+  const specs = [];
+  const tierH = 1.0 / tiers;
+  for (let i = 0; i < tiers; i++) {
+    const t = i / tiers;
+    const s = 1.12 * (1.0 - t * 0.82);
+    const y = -0.5 + (i + 0.5) * tierH;
+    specs.push([s, tierH + 0.01, s, 0, y, 0]);
+  }
+  return mergeVoxelBoxes(specs);
+}
+
+/**
+ * Monumental 4-Tier Stepped Voxel Buttress for 56m Wall Maria.
  */
 function createWallButtressGeometry() {
-  const hw = 2.45;
-  const tw = 1.75;
-  const baseZ = 5.6;
-  const topZ = 1.95;
-  const midY = 52.8;
-  const capY = 55.0;
-
-  const pos = [];
-  const uvs = [];
-
-  function quad(a, b, c, d, us, vs) {
-    pos.push(
-      a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2],
-      a[0], a[1], a[2], c[0], c[1], c[2], d[0], d[1], d[2]
-    );
-    uvs.push(0, 0, us, 0, us, vs, 0, 0, us, vs, 0, vs);
-  }
-
-  quad([-hw, 0, baseZ], [hw, 0, baseZ], [tw, midY, topZ], [-tw, midY, topZ], 1.2, 8);
-  quad([-tw, midY, topZ], [tw, midY, topZ], [tw, capY, 0], [-tw, capY, 0], 1, 1);
-  quad([hw, 0, baseZ], [hw, 0, 0], [tw, midY, 0], [tw, midY, topZ], 1.2, 8);
-  quad([-hw, 0, 0], [-hw, 0, baseZ], [-tw, midY, topZ], [-tw, midY, 0], 1.2, 8);
-  pos.push(tw, midY, topZ, tw, midY, 0, tw, capY, 0);
-  uvs.push(0, 0, 1, 0, 1, 1);
-  pos.push(-tw, midY, 0, -tw, midY, topZ, -tw, capY, 0);
-  uvs.push(0, 0, 1, 0, 0, 1);
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.computeVertexNormals();
-  return geo;
+  return mergeVoxelBoxes([
+    [5.0, 15.0, 5.6, 0, 7.5, 2.8],
+    [4.4, 15.0, 4.4, 0, 22.5, 2.2],
+    [3.9, 14.0, 3.2, 0, 37.0, 1.6],
+    [3.5, 11.5, 2.1, 0, 49.25, 1.05],
+  ]);
 }
 
 /**
@@ -1060,33 +1019,75 @@ export function buildWalledCity(scene, renderer, texLib, shaders, state) {
   // --------------------------------------------------------------------------
   if (renderer) {
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     pmrem.compileEquirectangularShader();
     const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
     scene.environment = envRT.texture;
-    scene.environmentIntensity = 0.42;
+    scene.environmentIntensity = 0.44;
     pmrem.dispose();
   }
 
   // Lower dramatic golden-hour sun angle for long heroic shadows & crisp rim light
   const sunDir = new THREE.Vector3(0.58, 0.28, -0.76).normalize();
 
-  const sun = new THREE.DirectionalLight(0xffbe73, 3.6);
-  sun.position.copy(sunDir).multiplyScalar(290);
+  const SHADOW_FRUSTUM_HALF = 84;
+  const sun = new THREE.DirectionalLight(0xffbe73, 3.65);
+  sun.position.copy(sunDir).multiplyScalar(220);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.camera.near = 25;
-  sun.shadow.camera.far = 620;
-  sun.shadow.camera.left = -175;
-  sun.shadow.camera.right = 175;
-  sun.shadow.camera.top = 175;
-  sun.shadow.camera.bottom = -175;
-  sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = 0.032;
+  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.camera.near = 20;
+  sun.shadow.camera.far = 480;
+  sun.shadow.camera.left = -SHADOW_FRUSTUM_HALF;
+  sun.shadow.camera.right = SHADOW_FRUSTUM_HALF;
+  sun.shadow.camera.top = SHADOW_FRUSTUM_HALF;
+  sun.shadow.camera.bottom = -SHADOW_FRUSTUM_HALF;
+  sun.shadow.bias = -0.00045;
+  sun.shadow.normalBias = 0.036;
   scene.add(sun);
   scene.add(sun.target);
+
+  let lastShadowSnapX = Infinity;
+  let lastShadowSnapZ = Infinity;
+
+  function updateShadowFocus(focusX, focusZ) {
+    if (!sun.castShadow) return;
+    // Snap shadow camera center to coarse world texel grid to prevent shimmering & skip redundant updates
+    const snapStep = 4.0;
+    const sx = Math.round(focusX / snapStep) * snapStep;
+    const sz = Math.round(focusZ / snapStep) * snapStep;
+    if (sx === lastShadowSnapX && sz === lastShadowSnapZ) return;
+    lastShadowSnapX = sx;
+    lastShadowSnapZ = sz;
+    sun.target.position.set(sx, 0, sz);
+    sun.position.set(
+      sx + sunDir.x * 220,
+      sunDir.y * 220,
+      sz + sunDir.z * 220
+    );
+    sun.target.updateMatrixWorld();
+  }
+
+  function setShadowQuality(quality) {
+    if (!renderer) return;
+    if (quality === 'low') {
+      sun.castShadow = false;
+      renderer.shadowMap.enabled = false;
+      return;
+    }
+    renderer.shadowMap.enabled = true;
+    sun.castShadow = true;
+    const targetSize = quality === 'high' ? 1024 : 512;
+    if (sun.shadow.mapSize.x !== targetSize) {
+      sun.shadow.mapSize.set(targetSize, targetSize);
+      if (sun.shadow.map) {
+        sun.shadow.map.dispose();
+        sun.shadow.map = null;
+      }
+    }
+    lastShadowSnapX = Infinity;
+  }
 
   // Cool indigo-teal sky hemisphere vs dark earth bounce for rich shadow contrast
   const hemi = new THREE.HemisphereLight(0x4e7aa8, 0x221b18, 0.78);
@@ -1356,26 +1357,15 @@ export function buildWalledCity(scene, renderer, texLib, shaders, state) {
     side: THREE.DoubleSide,
   });
 
-  // Authentic Botanical Alpha-Cutout Foliage Material (supports texLib.foliage or procedural fallback)
-  const rawFoliageTex =
-    texLib && texLib.foliage
-      ? texLib.foliage.isTexture
-        ? texLib.foliage
-        : texLib.foliage.map
-      : null;
-  const foliageTex = rawFoliageTex || createProceduralFoliageTexture();
-
+  // Opaque Chunky Voxel Foliage Material (ZERO alpha-test overdraw — huge FPS win!)
   const matTrunk = new THREE.MeshStandardMaterial({
-    color: 0x35271c,
-    roughness: 0.95,
+    color: 0x3b2a1d,
+    roughness: 0.94,
     metalness: 0.0,
   });
   const matFoliageCards = new THREE.MeshStandardMaterial({
     color: 0xffffff, // Tinted per-instance via instanceColor!
-    map: foliageTex,
-    alphaTest: 0.42,
-    side: THREE.DoubleSide,
-    roughness: 0.85,
+    roughness: 0.88,
     metalness: 0.0,
   });
 
@@ -1824,7 +1814,7 @@ export function buildWalledCity(scene, renderer, texLib, shaders, state) {
     'merlon',
     new THREE.BoxGeometry(3.2, 2.8, 1.55),
     matCathedralStone,
-    true,
+    false,
     true
   );
   wallBatch.register('cannonBarrel', cannonBarrelGeo, matDarkIron, false, false);
@@ -2422,17 +2412,17 @@ export function buildWalledCity(scene, renderer, texLib, shaders, state) {
   const gableRoofGeo = createGableRoofGeometry();
   const gableEndGeo = createGableEndGeometry();
   const hipRoofGeo = createHipRoofGeometry();
-  const coneRoofGeo = new THREE.ConeGeometry(0.72, 1.0, 4);
+  const coneRoofGeo = createVoxelSpireRoofGeometry();
 
   archBatch.register('contactAO', aoPlaneGeo, matContactAO, false, false);
-  archBatch.register('plinthDark', unitBox, matPlinthDark, true, true);
+  archBatch.register('plinthDark', unitBox, matPlinthDark, false, true);
   archBatch.register('stoneBase', unitBox, matStoneBase, true, true);
   archBatch.register('timberTrim', unitBox, matDarkTimber, false, true);
   archBatch.register('balconyWood', unitBox, matWarmWood, false, true);
   archBatch.register('shutter', unitBox, matShutterGreen, false, true);
   archBatch.register('ironBracket', unitBox, matDarkIron, false, false);
   archBatch.register('shopSign', unitBox, matWarmWood, false, true);
-  archBatch.register('chimney', unitBox, matBrick, true, true);
+  archBatch.register('chimney', unitBox, matBrick, false, true);
   archBatch.register('winDay', unitBox, matDayWindow, false, false);
   archBatch.register('winTavern', unitBox, matTavernWindow, false, false);
   archBatch.register('awning0', unitBox, matAwningCrimson, false, true);
@@ -2452,7 +2442,7 @@ export function buildWalledCity(scene, renderer, texLib, shaders, state) {
       `gableEnd${i}`,
       gableEndGeo,
       matPlasterVariants[i],
-      true,
+      false,
       true
     );
   }
@@ -3105,20 +3095,20 @@ export function buildWalledCity(scene, renderer, texLib, shaders, state) {
   // --------------------------------------------------------------------------
   const propsBatch = new InstanceBatcher();
 
-  // Authentic European Oak/Linden & Cypress Tree geometry (gnarled trunks + branches + leaf cards!)
-  const gnarledTrunkGeo = createGnarledTrunkGeometry();
-  const branchGeo = new THREE.CylinderGeometry(0.06, 0.16, 2.4, 5);
-  branchGeo.translate(0, 1.2, 0);
-  const leafCardGeo = createLeafCardGeometry();
+  // Chunky Voxel Oak & Cypress Trees (Opaque cubes, ZERO alpha-test overdraw!)
+  const voxelTrunkGeo = new THREE.BoxGeometry(0.78, 3.8, 0.78);
+  voxelTrunkGeo.translate(0, 1.9, 0);
+  const voxelBranchGeo = new THREE.BoxGeometry(0.42, 1.6, 0.42);
+  voxelBranchGeo.translate(0, 0.8, 0);
 
-  propsBatch.register('treeTrunk', gnarledTrunkGeo, matTrunk, true, true);
-  propsBatch.register('treeBranch', branchGeo, matTrunk, true, true);
-  propsBatch.register('leafCard', leafCardGeo, matFoliageCards, true, true);
+  propsBatch.register('treeTrunk', voxelTrunkGeo, matTrunk, true, true);
+  propsBatch.register('treeBranch', voxelBranchGeo, matTrunk, false, true);
+  propsBatch.register('leafCard', unitBox, matFoliageCards, true, true);
 
-  // Street Lamps
+  // Voxel Street Lamps
   propsBatch.register(
     'lampPost',
-    new THREE.CylinderGeometry(0.1, 0.19, 5.6, 6),
+    new THREE.BoxGeometry(0.26, 5.6, 0.26),
     matDarkIron,
     false,
     false
@@ -3126,7 +3116,7 @@ export function buildWalledCity(scene, renderer, texLib, shaders, state) {
   propsBatch.register('lampArm', unitBox, matDarkIron, false, false);
   propsBatch.register(
     'lampHead',
-    new THREE.OctahedronGeometry(0.38, 0),
+    new THREE.BoxGeometry(0.56, 0.64, 0.56),
     matLanternGlow,
     false,
     false
@@ -3136,39 +3126,39 @@ export function buildWalledCity(scene, renderer, texLib, shaders, state) {
   propsBatch.register('sidewalkCurb', unitBox, matSidewalk, false, true);
   propsBatch.register('curbStone', unitBox, matPlinthDark, false, true);
 
-  // Living Medieval City & Siege Props
-  propsBatch.register('crate', unitBox, matCrateWood, true, true);
+  // Living Voxel Medieval City & Siege Props
+  propsBatch.register('crate', unitBox, matCrateWood, false, true);
   propsBatch.register(
     'barrel',
-    new THREE.CylinderGeometry(0.36, 0.34, 0.92, 9),
+    new THREE.BoxGeometry(0.72, 0.92, 0.72),
     matWarmWood,
-    true,
+    false,
     true
   );
   propsBatch.register(
     'barrelHoop',
-    new THREE.CylinderGeometry(0.375, 0.375, 0.08, 9),
+    new THREE.BoxGeometry(0.76, 0.10, 0.76),
     matDarkIron,
     false,
     false
   );
-  propsBatch.register('cartBed', unitBox, matWarmWood, true, true);
+  propsBatch.register('cartBed', unitBox, matWarmWood, false, true);
   propsBatch.register(
     'cartWheel',
-    new THREE.CylinderGeometry(0.62, 0.62, 0.14, 12),
+    new THREE.BoxGeometry(1.15, 1.15, 0.18),
     matDarkTimber,
-    true,
+    false,
     true
   );
   propsBatch.register(
     'rubbleStone',
-    new THREE.DodecahedronGeometry(1.0, 0),
+    new THREE.BoxGeometry(1.45, 1.15, 1.45),
     matWallDetail,
-    true,
+    false,
     true
   );
-  propsBatch.register('rubbleSlab', unitBox, matStoneBase, true, true);
-  propsBatch.register('rubbleBeam', unitBox, matDarkTimber, true, true);
+  propsBatch.register('rubbleSlab', unitBox, matStoneBase, false, true);
+  propsBatch.register('rubbleBeam', unitBox, matDarkTimber, false, true);
   propsBatch.register('puddle', aoPlaneGeo, matPuddle, false, false);
   propsBatch.register('propAO', aoPlaneGeo, matContactAO, false, false);
 
@@ -3179,122 +3169,45 @@ export function buildWalledCity(scene, renderer, texLib, shaders, state) {
   const cypressColors = [0x1f3624, 0x253f28, 0x2d4a2d, 0x1b2e1f];
 
   /**
-   * Authentic European Oak / Linden Street Tree:
-   * Tapered gnarled dark-bark trunk + 3-4 diverging branches + 18-22 intersecting
-   * alpha-cutout leaf-cluster cards with natural shadow-to-sunlit color grading!
+   * Stepped Chunky Voxel Oak Tree (4 stacked voxel foliage cubes — ultra-crisp & ultra-fast!)
    */
   function addOakTree(x, z) {
     const sc = 0.88 + rand() * 0.42;
-    const baseRotY = rand() * Math.PI * 2;
     const isAutumnTinted = rand() < 0.24;
 
-    // Ground Contact AO under tree root base
     propsBatch.addTRS('propAO', x, 0.052, z, 0, 0, 0, 4.6 * sc, 1, 4.6 * sc);
+    propsBatch.addTRS('treeTrunk', x, 0, z, 0, 0, 0, sc, sc, sc);
 
-    // Gnarled trunk
-    propsBatch.addTRS('treeTrunk', x, 0, z, 0, baseRotY, 0, sc, sc, sc);
+    const baseCol = oakInnerColors[Math.floor(rand() * oakInnerColors.length)];
+    const midCol = isAutumnTinted
+      ? oakTipColors[Math.floor(rand() * oakTipColors.length)]
+      : oakOuterColors[Math.floor(rand() * oakOuterColors.length)];
+    const topCol = oakTipColors[Math.floor(rand() * oakTipColors.length)];
 
-    // 3 to 4 diverging upper branches
-    const branchCount = 3 + (rand() < 0.55 ? 1 : 0);
-    const branchTips = [];
-    for (let b = 0; b < branchCount; b++) {
-      const bYaw = baseRotY + (b / branchCount) * Math.PI * 2 + (rand() - 0.5) * 0.45;
-      const bTilt = 0.52 + rand() * 0.28;
-      const bLen = (0.85 + rand() * 0.32) * sc;
-      const startY = (2.85 + rand() * 0.55) * sc;
-
-      // Orient branch outward along bYaw with tilt
-      propsBatch.addTRS(
-        'treeBranch',
-        x, startY, z,
-        Math.cos(bYaw) * bTilt,
-        bYaw,
-        -Math.sin(bYaw) * bTilt,
-        sc * 0.9, bLen, sc * 0.9
-      );
-
-      const reach = Math.sin(bTilt) * 2.1 * bLen;
-      const tipY = startY + Math.cos(bTilt) * 2.1 * bLen;
-      branchTips.push({
-        x: x + Math.sin(bYaw) * reach,
-        y: tipY,
-        z: z + Math.cos(bYaw) * reach,
-      });
-    }
-
-    // 18 to 22 intersecting angled botanical leaf-cluster cards forming an airy organic crown
-    const cardCount = 18 + Math.floor(rand() * 5);
-    const crownCenterY = 5.2 * sc;
-    for (let c = 0; c < cardCount; c++) {
-      // Anchor cards around branch tips and upper crown dome
-      const anchor = branchTips[c % branchTips.length];
-      const theta = rand() * Math.PI * 2;
-      const phi = (rand() - 0.42) * Math.PI * 0.62;
-      const spreadR = (0.55 + rand() * 1.85) * sc;
-
-      const lx =
-        (c < 6 ? x : anchor.x) + Math.cos(theta) * Math.cos(phi) * spreadR;
-      const ly =
-        (c < 6 ? crownCenterY + 0.55 * sc : anchor.y + 0.45 * sc) +
-        Math.sin(phi) * spreadR * 0.65;
-      const lz =
-        (c < 6 ? z : anchor.z) + Math.sin(theta) * Math.cos(phi) * spreadR;
-
-      const cardScale = (1.75 + rand() * 1.15) * sc;
-      const rx = (rand() - 0.5) * 1.15;
-      const ry = theta + (rand() - 0.5) * 1.2;
-      const rz = (rand() - 0.5) * 0.85;
-
-      // Natural canopy lighting gradient: darker inner/lower leaves, sunlit warm tips on top
-      let colHex;
-      if (ly < crownCenterY - 0.4 * sc) {
-        colHex = oakInnerColors[Math.floor(rand() * oakInnerColors.length)];
-      } else if (isAutumnTinted || (ly > crownCenterY + 0.85 * sc && rand() < 0.45)) {
-        colHex = oakTipColors[Math.floor(rand() * oakTipColors.length)];
-      } else {
-        colHex = oakOuterColors[Math.floor(rand() * oakOuterColors.length)];
-      }
-
-      propsBatch.addTRS(
-        'leafCard',
-        lx, ly, lz,
-        rx, ry, rz,
-        cardScale, cardScale * (0.88 + rand() * 0.24), cardScale,
-        colHex
-      );
-    }
+    propsBatch.addTRS('leafCard', x, 4.2 * sc, z, 0, 0, 0, 4.0 * sc, 1.5 * sc, 4.0 * sc, baseCol);
+    propsBatch.addTRS('leafCard', x + 0.55 * sc, 5.2 * sc, z - 0.35 * sc, 0, 0, 0, 3.2 * sc, 1.45 * sc, 3.0 * sc, midCol);
+    propsBatch.addTRS('leafCard', x - 0.65 * sc, 5.0 * sc, z + 0.45 * sc, 0, 0, 0, 2.8 * sc, 1.35 * sc, 2.9 * sc, midCol);
+    propsBatch.addTRS('leafCard', x, 6.2 * sc, z, 0, 0, 0, 2.1 * sc, 1.15 * sc, 2.1 * sc, topCol);
   }
 
   /**
-   * Tall Slender European Cypress Tree (ornamental accents near Plaza & Canal)
+   * Tall Stepped Voxel Cypress Tree
    */
   function addCypressTree(x, z) {
     const sc = 0.9 + rand() * 0.35;
     propsBatch.addTRS('propAO', x, 0.052, z, 0, 0, 0, 2.8 * sc, 1, 2.8 * sc);
-    propsBatch.addTRS('treeTrunk', x, 0, z, 0, rand() * 6.28, 0, sc * 0.55, sc * 1.15, sc * 0.55);
+    propsBatch.addTRS('treeTrunk', x, 0, z, 0, 0, 0, sc * 0.55, sc * 0.9, sc * 0.55);
 
-    const cardCount = 15;
-    for (let i = 0; i < cardCount; i++) {
-      const t = i / (cardCount - 1);
-      const cy = (2.1 + t * 5.8) * sc;
-      const taper = Math.sin(t * Math.PI * 0.85 + 0.22);
-      const rOff = 0.28 * taper * sc;
-      const a = i * 1.9 + rand() * 0.5;
-      const cardW = (1.15 + taper * 0.9) * sc;
-      const cardH = (1.65 + taper * 0.55) * sc;
+    const tiers = [
+      [2.8, 1.9, 1.7],
+      [4.3, 1.55, 1.65],
+      [5.8, 1.15, 1.55],
+      [7.1, 0.72, 1.35],
+    ];
+    for (let i = 0; i < tiers.length; i++) {
+      const [ty, tw, th] = tiers[i];
       const colHex = cypressColors[Math.floor(rand() * cypressColors.length)];
-
-      propsBatch.addTRS(
-        'leafCard',
-        x + Math.cos(a) * rOff,
-        cy,
-        z + Math.sin(a) * rOff,
-        (rand() - 0.5) * 0.35,
-        a,
-        (rand() - 0.5) * 0.35,
-        cardW, cardH, cardW,
-        colHex
-      );
+      propsBatch.addTRS('leafCard', x, ty * sc, z, 0, 0, 0, tw * sc, th * sc, tw * sc, colHex);
     }
   }
 
@@ -3930,5 +3843,7 @@ export function buildWalledCity(scene, renderer, texLib, shaders, state) {
     sky,
     waterMat,
     update,
+    updateShadowFocus,
+    setShadowQuality,
   };
 }

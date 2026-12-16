@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CITY_R, STAGE_DEFS, WEAPON_SPECS } from '../core/config.js';
+import { CITY_R, STAGE_DEFS, WEAPON_SPECS, SQUAD_ROSTER } from '../core/config.js';
 import { fmtTime } from './screens.js';
 
 const _projVec = new THREE.Vector3();
@@ -11,16 +11,87 @@ const PART_NAMES_JP = {
   arms: '腕部',
 };
 
+const VOXEL_CALLOUT_MAP = {
+  'ゴゴゴゴ!!': '▲ BOSS ALERT',
+  '討伐!!': '★ COLOSSUS SLAIN',
+  '粉砕!!': '◆ ARMOR BREAK',
+  'バキィッ!!': '▼ LEG BREAK',
+  '両断!!': '▼ ARM SEVERED',
+  'ドゴォン!!': '■ SPEAR BLAST',
+  'ガキン!!': '✕ ARMORED',
+  '浅い!!': '△ SHALLOW HIT',
+  'ズバッ!!': '◆ NAPE CLEAVE',
+  '斬!!': '◇ SLASH',
+  'ギュルルルッ!!': '◈ SPIRAL RUSH',
+  '閃光!!': '✦ FLASH SIGNAL',
+  '蒼穹乱舞!!': '★ SKY TEMPEST',
+  '見切った!!': '⚡ JUST EVADE',
+  'ドォン!!': '⚠ TITAN IMPACT',
+  '捕食危機!!': '⚠ GRABBED!!',
+  'ワイヤー掴み!!': '⚠ WIRE SNATCH!!',
+  '叩き落とし!!': '▼ SLAMMED DOWN!!',
+  '脱出!!': '◆ ESCAPED!!',
+  '切断!!': '◆ WIRE CUT!!',
+  '救出成功!!': '★ SQUAD RESCUE!!',
+  '蘇生完了!!': '✚ ALLY REVIVED!!',
+};
+
 const els = {};
 let radarCtx = null;
+let radarBgCanvas = null;
+let lastRadarDrawMs = 0;
+
 let bannerTimer = null;
 let cutInTimer = null;
 let impactTimeout = null;
 const overlayTimers = new Map();
+
+let bossHpPct = 100;
 let bossTrailPct = 100;
 let lastWeaponIdx = -1;
 let lastSpearCount = -1;
 let lastSpareCount = -1;
+
+const uiCache = {
+  missionName: '',
+  remText: '',
+  timerText: '',
+  speedInt: -1,
+  spdW: '',
+  atkMulText: '',
+  slOp: '',
+  hpVal: -1,
+  hpMax: -1,
+  hpW: '',
+  gasText: '',
+  gasW: '',
+  bladeText: '',
+  bladeW: '',
+  ultText: '',
+  ultW: '',
+  spiralH: '',
+  spiralTxt: '',
+  flashH: '',
+  flashTxt: '',
+  ultH: '',
+  ultCdTxt: '',
+  retDist: '',
+  sweetLbl: '',
+  fpsText: '',
+  allyStatuses: ['', '', ''],
+};
+
+function setTextIfChanged(el, key, val) {
+  if (!el || uiCache[key] === val) return;
+  uiCache[key] = val;
+  el.textContent = val;
+}
+
+function setWidthIfChanged(el, key, val) {
+  if (!el || uiCache[key] === val) return;
+  uiCache[key] = val;
+  el.style.width = val;
+}
 
 function resolveTitanPartPos(titan, partKey, outVec) {
   if (typeof titan.getPartWorldPos === 'function') {
@@ -33,11 +104,6 @@ function resolveTitanPartPos(titan, partKey, outVec) {
     if (res && res !== outVec) outVec.copy(res);
     return outVec;
   }
-  if (titan.parts && titan.parts[partKey] && titan.parts[partKey].worldPos) {
-    outVec.copy(titan.parts[partKey].worldPos);
-    return outVec;
-  }
-
   const sc = titan.sc || 1;
   const yaw = titan.yaw || 0;
   const baseY = titan.y || 0;
@@ -46,48 +112,113 @@ function resolveTitanPartPos(titan, partKey, outVec) {
   } else if (partKey === 'arms') {
     outVec.set(titan.x + Math.cos(yaw) * 1.6 * sc, baseY + 8.8 * sc, titan.z - Math.sin(yaw) * 1.6 * sc);
   } else {
-    // Default: nape behind neck
     outVec.set(titan.x - Math.sin(yaw) * 0.9 * sc, baseY + 12.6 * sc, titan.z - Math.cos(yaw) * 0.9 * sc);
   }
   return outVec;
+}
+
+function buildRadarBackdrop(w, h) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+
+  ctx.fillStyle = '#0d1420';
+  ctx.fillRect(0, 0, w, h);
+
+  const step = 14;
+  ctx.fillStyle = 'rgba(42, 212, 255, 0.055)';
+  for (let y = 0; y < h; y += step * 2) {
+    for (let x = 0; x < w; x += step * 2) {
+      ctx.fillRect(x, y, step, step);
+      ctx.fillRect(x + step, y + step, step, step);
+    }
+  }
+
+  ctx.strokeStyle = 'rgba(151, 167, 191, 0.14)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let i = step; i < w; i += step) {
+    ctx.moveTo(i + 0.5, 0);
+    ctx.lineTo(i + 0.5, h);
+    ctx.moveTo(0, i + 0.5);
+    ctx.lineTo(w, i + 0.5);
+  }
+  ctx.stroke();
+
+  const cx = Math.floor(w * 0.5) + 0.5;
+  const cy = Math.floor(h * 0.5) + 0.5;
+  ctx.strokeStyle = 'rgba(247, 201, 72, 0.24)';
+  ctx.beginPath();
+  ctx.moveTo(cx, 4);
+  ctx.lineTo(cx, h - 4);
+  ctx.moveTo(4, cy);
+  ctx.lineTo(w - 4, cy);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(247, 201, 72, 0.20)';
+  ctx.strokeRect(24.5, 24.5, w - 49, h - 49);
+
+  ctx.fillStyle = '#f7c948';
+  ctx.fillRect(3, 3, 4, 4);
+  ctx.fillRect(w - 7, 3, 4, 4);
+  ctx.fillRect(3, h - 7, 4, 4);
+  ctx.fillRect(w - 7, h - 7, 4, 4);
+
+  return c;
 }
 
 export function initHUD(handlers = {}) {
   const hudEl = document.getElementById('hud');
   if (!hudEl) return;
 
+  const squadRowsHtml = SQUAD_ROSTER.map(
+    (m, i) => `
+    <div id="sq-row-${i}" class="sq-row">
+      <div class="sq-row-top">
+        <i class="sq-dot" style="background:#${m.accent.toString(16).padStart(6, '0')}"></i>
+        <span class="sq-name">${m.name}</span>
+        <span id="sq-stat-${i}" class="sq-stat">展開中</span>
+      </div>
+      <div class="sq-hp-track"><div id="sq-hp-${i}" class="sq-hp-fill"></div></div>
+    </div>
+  `
+  ).join('');
+
+  const reviveMarkersHtml = SQUAD_ROSTER.map(
+    (m, i) => `
+    <div id="revive-marker-${i}" class="revive-3d-marker">
+      <div class="rev-cross">✚</div>
+      <div class="rev-tag">
+        <span class="rev-name">${m.name} 要蘇生</span>
+        <span id="rev-dist-${i}" class="rev-dist">0M</span>
+      </div>
+    </div>
+  `
+  ).join('');
+
   hudEl.innerHTML = `
-    <!-- Top-Left Mission Card -->
+    <!-- Top-Left Compact Voxel Squad Raid Card (Zero Level/Material Clutter!) -->
     <div id="mission-card" class="hud-plate">
       <div class="plate-inner">
         <div class="mission-row-top">
-          <span id="hud-mission-name" class="mission-title">任務1: シガンシナ前線</span>
-          <span id="hud-wave-badge" class="wave-badge">WAVE 1/3</span>
-          <span id="hud-rem-titans" class="rem-badge">残存 0体</span>
+          <span id="hud-mission-name" class="mission-title">鎧の超巨像 討伐戦</span>
+          <span id="hud-rem-titans" class="rem-badge">残存 3体</span>
         </div>
         <div class="mission-row-mid">
           <div class="timer-chip"><span class="chip-lbl">TIME</span><span id="hud-timer">00:00.0</span></div>
-          <div class="lv-chip">
-            <span id="hud-lv" class="lv-text">LV.1</span>
-            <div class="exp-track"><div id="hud-exp-bar" class="exp-fill"></div></div>
-          </div>
+          <span class="hud-key-hint">[ESC] ﾒﾆｭｰ</span>
         </div>
-        <div class="mission-row-bot">
-          <div class="mat-strip">
-            <span class="mat-pill iron" title="超硬質鉄">鉄 <b id="hud-mat-iron">0</b></span>
-            <span class="mat-pill crystal" title="硬質結晶">結 <b id="hud-mat-crystal">0</b></span>
-            <span class="mat-pill core" title="巨人核">核 <b id="hud-mat-core">0</b></span>
-          </div>
-          <span class="hud-key-hint">[B] 工房 / [ESC] ﾒﾆｭｰ</span>
-        </div>
+        <div class="squad-hud-list">${squadRowsHtml}</div>
       </div>
     </div>
 
-    <!-- Top-Center Boss Health Bar -->
+    <!-- Top-Center Voxel Boss Health Bar (Guaranteed zero overlap!) -->
     <div id="boss-hud" class="hidden">
       <div class="boss-header">
-        <span id="boss-name" class="boss-name">鎧の巨像 // ARMORED TITAN</span>
-        <span id="boss-tag" class="boss-tag">HARDENED</span>
+        <span id="boss-name" class="boss-name">鎧の超巨像</span>
+        <span id="boss-tag" class="boss-tag">ARMOR</span>
         <span id="boss-hp-text" class="boss-hp-text">100%</span>
       </div>
       <div class="boss-bar-frame">
@@ -97,50 +228,56 @@ export function initHUD(handlers = {}) {
       </div>
     </div>
 
-    <!-- Top-Center Action Banner -->
+    <!-- Top-Center Voxel Action Banner -->
     <div id="action-banner">
-      <div id="banner-title">WAVE 1 START!!</div>
-      <div id="banner-sub">先遣隊迎撃</div>
+      <div id="banner-title">RAID START</div>
+      <div id="banner-sub">超巨像討伐戦</div>
     </div>
 
-    <!-- Top-Right Airspeedometer & Killfeed -->
+    <!-- Top-Right Perf Chip, Voxel Airspeedometer & Squad Comms Feed -->
     <div id="top-right-wrap">
-      <div id="speed-panel" class="hud-plate right-plate">
-        <div class="plate-inner speed-inner">
-          <div class="speed-main">
-            <span id="hud-speed" class="speed-num">0</span>
-            <div class="speed-meta">
-              <span class="speed-unit">KM/H</span>
-              <span id="hud-atk-mul" class="atk-mul-badge">斬撃 x1.0</span>
+      <div class="top-right-bar">
+        <div id="perf-chip">
+          <span id="hud-fps">60 FPS</span>
+          <button id="btn-hud-quality" type="button" title="グラフィック品質切替">HIGH</button>
+        </div>
+        <div id="speed-panel" class="hud-plate right-plate">
+          <div class="plate-inner speed-inner">
+            <div class="speed-main">
+              <span id="hud-speed" class="speed-num">0</span>
+              <div class="speed-meta">
+                <span class="speed-unit">KM/H</span>
+                <span id="hud-atk-mul" class="atk-mul-badge">斬撃 x1.0</span>
+              </div>
             </div>
+            <div class="speed-bar-track"><div id="hud-speed-bar" class="speed-bar-fill"></div></div>
           </div>
-          <div class="speed-bar-track"><div id="hud-speed-bar" class="speed-bar-fill"></div></div>
         </div>
       </div>
       <div id="killfeed"></div>
     </div>
 
-    <!-- Center Diegetic ODM Reticle -->
+    <!-- Center Voxel Diegetic ODM Reticle -->
     <div id="odm-reticle">
       <svg class="reticle-svg" viewBox="0 0 120 120" aria-hidden="true">
-        <path id="ret-l" class="ret-arc" d="M 38 24 A 40 40 0 0 0 38 96" />
-        <path id="ret-r" class="ret-arc" d="M 82 24 A 40 40 0 0 1 82 96" />
-        <line class="ret-tick" x1="60" y1="42" x2="60" y2="49" />
-        <line class="ret-tick" x1="60" y1="71" x2="60" y2="78" />
-        <line class="ret-tick" x1="42" y1="60" x2="49" y2="60" />
-        <line class="ret-tick" x1="71" y1="60" x2="78" y2="60" />
-        <polygon id="ret-dot" class="ret-dot" points="60,56 64,60 60,64 56,60" />
+        <polyline id="ret-l" class="ret-arc" points="40,26 24,26 24,94 40,94" />
+        <polyline id="ret-r" class="ret-arc" points="80,26 96,26 96,94 80,94" />
+        <line class="ret-tick" x1="60" y1="42" x2="60" y2="50" />
+        <line class="ret-tick" x1="60" y1="70" x2="60" y2="78" />
+        <line class="ret-tick" x1="42" y1="60" x2="50" y2="60" />
+        <line class="ret-tick" x1="70" y1="60" x2="78" y2="60" />
+        <rect id="ret-dot" class="ret-dot" x="57" y="57" width="6" height="6" />
       </svg>
       <div id="ret-dist" class="ret-dist"></div>
     </div>
 
-    <!-- Converging Sweet-Spot Cleave Ring -->
+    <!-- Converging Voxel Sweet-Spot Cleave Frame -->
     <div id="sweet-ring">
       <div class="sweet-ring-circle"></div>
       <div id="sweet-label" class="sweet-label"></div>
     </div>
 
-    <!-- 3D-Projected Lock-On Marker -->
+    <!-- 3D-Projected Voxel Lock-On Bracket -->
     <div id="lock-on-marker">
       <div class="lock-diamond">
         <span class="lk-corner tl"></span>
@@ -151,35 +288,60 @@ export function initHUD(handlers = {}) {
       <div class="lock-info">
         <div class="lock-info-top">
           <span id="lock-part-name">うなじ</span>
-          <span id="lock-dist">24m</span>
+          <span id="lock-dist">24M</span>
         </div>
         <div class="lock-hp-track"><div id="lock-hp-fill"></div></div>
         <div id="lock-state-tag" class="lock-state-tag"></div>
       </div>
     </div>
 
-    <!-- Center-Bottom Alerts -->
-    <div id="danger-alert">⚠ 危険!! [SHIFT] ジャスト回避!</div>
-    <div id="resupply-alert">✦ 補給完了!! ガス・ブレード・雷槍 全回復</div>
+    <!-- Center-Bottom Voxel Alerts, Hazard Struggle Panel & Proximity Revive Bar -->
+    <div id="danger-alert">⚠ 危険 [SHIFT] ジャスト回避!</div>
+    <div id="resupply-alert">✦ 補給完了 ガス・刃・雷槍 全回復</div>
 
-    <!-- Bottom-Left Tactical Radar & Vitality -->
+    <div id="hazard-panel" class="hidden">
+      <div id="hazard-title" class="hazard-title">⚠ 巨人に掴まれた!!</div>
+      <div id="hazard-sub" class="hazard-sub">[SPACE / 左クリック 連打] で指を斬って脱出!!</div>
+      <div class="hazard-bars">
+        <div class="hz-bar-row">
+          <span>脱出</span>
+          <div class="hz-track"><div id="hz-struggle-fill" class="hz-struggle-fill"></div></div>
+        </div>
+        <div class="hz-bar-row">
+          <span>猶予</span>
+          <div class="hz-track"><div id="hz-time-fill" class="hz-time-fill"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="revive-panel" class="hidden">
+      <div class="revive-head">
+        <span id="revive-label">✚ 仲間を蘇生中...</span>
+        <span id="revive-pct">0%</span>
+      </div>
+      <div class="revive-track"><div id="revive-bar-fill" class="revive-bar-fill"></div></div>
+    </div>
+
+    ${reviveMarkersHtml}
+
+    <!-- Bottom-Left Square Voxel Radar & Vitality -->
     <div id="bottom-left-wrap">
       <div id="radar-frame">
-        <canvas id="radar" width="148" height="148"></canvas>
-        <div class="radar-label">TACTICAL</div>
+        <canvas id="radar" width="140" height="140"></canvas>
+        <div class="radar-label">VOX-RADAR</div>
       </div>
       <div id="hp-panel" class="hud-plate">
         <div class="plate-inner hp-inner">
           <div class="gauge-head">
             <span class="gauge-lbl">VITALITY</span>
-            <span class="gauge-nums"><b id="hp-val">100</b> / <span id="hp-max">100</span></span>
+            <span class="gauge-nums"><b id="hp-val">150</b> / <span id="hp-max">150</span></span>
           </div>
           <div class="hp-track"><div id="hp-bar-fill" class="hp-fill"></div></div>
         </div>
       </div>
     </div>
 
-    <!-- Bottom-Center Skill Hotbar & 3-Weapon Dock -->
+    <!-- Bottom-Center Voxel Skill Hotbar & 3-Weapon Dock (Zero LV Badges!) -->
     <div id="bottom-center-wrap">
       <div id="skill-bar">
         <button id="skill-spiral" class="skill-btn" type="button" data-skill="spiral">
@@ -209,16 +371,15 @@ export function initHUD(handlers = {}) {
             <span class="wep-key">${w.key}</span>
             <div class="wep-body">
               <span class="wep-name">${w.shortName}</span>
-              <span id="wep-sub-${w.idx}" class="wep-sub">${w.idx === 1 ? '6 / 6' : 'READY'}</span>
+              <span id="wep-sub-${w.idx}" class="wep-sub">${w.idx === 1 ? '6 / 6' : w.idx === 2 ? '重斬撃' : '高速連撃'}</span>
             </div>
-            <span id="wep-lv-${w.idx}" class="wep-lv">LV.1</span>
           </button>
         `
         ).join('')}
       </div>
     </div>
 
-    <!-- Bottom-Right Iconic AoT Gear Telemetry -->
+    <!-- Bottom-Right Voxel ODM Gear Telemetry -->
     <div id="gear-panel" class="hud-plate right-plate">
       <div class="plate-inner gear-inner">
         <div class="gear-row">
@@ -236,7 +397,7 @@ export function initHUD(handlers = {}) {
         <div class="gear-row">
           <div class="gauge-head">
             <span class="gauge-lbl gold">BLADE EDGE</span>
-            <span id="blade-swap-hint" class="swap-hint">[R] 刃換装!!</span>
+            <span id="blade-swap-hint" class="swap-hint">[R] 刃換装</span>
             <span id="blade-val" class="gauge-nums">100%</span>
           </div>
           <div class="blade-track">
@@ -263,16 +424,25 @@ export function initHUD(handlers = {}) {
     </div>
   `;
 
-  // Cache all DOM elements once for zero-allocation 60FPS updates
   els.missionName = document.getElementById('hud-mission-name');
-  els.waveBadge = document.getElementById('hud-wave-badge');
   els.remTitans = document.getElementById('hud-rem-titans');
   els.timer = document.getElementById('hud-timer');
-  els.lv = document.getElementById('hud-lv');
-  els.expBar = document.getElementById('hud-exp-bar');
-  els.matIron = document.getElementById('hud-mat-iron');
-  els.matCrystal = document.getElementById('hud-mat-crystal');
-  els.matCore = document.getElementById('hud-mat-core');
+  els.squadRows = SQUAD_ROSTER.map((_, i) => document.getElementById(`sq-row-${i}`));
+  els.squadStats = SQUAD_ROSTER.map((_, i) => document.getElementById(`sq-stat-${i}`));
+  els.squadHps = SQUAD_ROSTER.map((_, i) => document.getElementById(`sq-hp-${i}`));
+  els.reviveMarkers = SQUAD_ROSTER.map((_, i) => document.getElementById(`revive-marker-${i}`));
+  els.reviveDists = SQUAD_ROSTER.map((_, i) => document.getElementById(`rev-dist-${i}`));
+
+  els.hazardPanel = document.getElementById('hazard-panel');
+  els.hazardTitle = document.getElementById('hazard-title');
+  els.hazardSub = document.getElementById('hazard-sub');
+  els.hzStruggleFill = document.getElementById('hz-struggle-fill');
+  els.hzTimeFill = document.getElementById('hz-time-fill');
+
+  els.revivePanel = document.getElementById('revive-panel');
+  els.reviveLabel = document.getElementById('revive-label');
+  els.revivePct = document.getElementById('revive-pct');
+  els.reviveBarFill = document.getElementById('revive-bar-fill');
 
   els.bossHud = document.getElementById('boss-hud');
   els.bossName = document.getElementById('boss-name');
@@ -285,6 +455,8 @@ export function initHUD(handlers = {}) {
   els.bannerTitle = document.getElementById('banner-title');
   els.bannerSub = document.getElementById('banner-sub');
 
+  els.fps = document.getElementById('hud-fps');
+  els.btnQuality = document.getElementById('btn-hud-quality');
   els.speed = document.getElementById('hud-speed');
   els.speedBar = document.getElementById('hud-speed-bar');
   els.atkMul = document.getElementById('hud-atk-mul');
@@ -338,24 +510,15 @@ export function initHUD(handlers = {}) {
   els.cdTxtUlt = document.getElementById('cd-txt-ult');
 
   els.wepSlots = WEAPON_SPECS.map((w) => document.getElementById(`wep-slot-${w.idx}`));
-  els.wepLvs = WEAPON_SPECS.map((w) => document.getElementById(`wep-lv-${w.idx}`));
   els.wepSubs = WEAPON_SPECS.map((w) => document.getElementById(`wep-sub-${w.idx}`));
 
   const radarCanvas = document.getElementById('radar');
   radarCtx = radarCanvas ? radarCanvas.getContext('2d') : null;
+  radarBgCanvas = buildRadarBackdrop(140, 140);
 
-  // Bind HUD interactive controls
-  document.getElementById('btn-hud-bgm')?.addEventListener('click', (e) => {
+  els.btnQuality?.addEventListener('click', (e) => {
     e.stopPropagation();
-    handlers.onToggleBgm?.();
-  });
-  document.getElementById('btn-hud-forge')?.addEventListener('click', (e) => {
-    e.stopPropagation();
-    handlers.onOpenForge?.(false);
-  });
-  document.getElementById('btn-hud-pause')?.addEventListener('click', (e) => {
-    e.stopPropagation();
-    handlers.onTogglePause?.();
+    handlers.onCycleQuality?.();
   });
 
   els.wepSlots.forEach((btn, idx) => {
@@ -379,94 +542,63 @@ export function initHUD(handlers = {}) {
   });
 }
 
-function drawRadar(state) {
+function drawVoxelRadar(state) {
   if (!radarCtx) return;
+  const now = performance.now();
+  if (now - lastRadarDrawMs < 40) return;
+  lastRadarDrawMs = now;
+
   const ctx = radarCtx;
-  const w = 148;
-  const h = 148;
-  const cx = 74;
-  const cy = 74;
-  const rad = 66;
+  const w = 140;
+  const h = 140;
+  const cx = 70;
+  const cy = 70;
+  const half = 66;
   const range = 165;
-  const scale = rad / range;
+  const scale = half / range;
 
-  ctx.clearRect(0, 0, w, h);
-
-  // Dark obsidian circular backing
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(cx, cy, rad, 0, Math.PI * 2);
-  ctx.clip();
-
-  const bgGrad = ctx.createRadialGradient(cx, cy, 4, cx, cy, rad);
-  bgGrad.addColorStop(0, 'rgba(14, 24, 38, 0.88)');
-  bgGrad.addColorStop(1, 'rgba(6, 9, 16, 0.94)');
-  ctx.fillStyle = bgGrad;
-  ctx.fillRect(0, 0, w, h);
-
-  // Concentric range rings & crosshairs (Survey Corps brass & steel aesthetic)
-  ctx.strokeStyle = 'rgba(212, 174, 106, 0.20)';
-  ctx.lineWidth = 1;
-  for (let r = 22; r <= 66; r += 22) {
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.stroke();
+  if (radarBgCanvas) {
+    ctx.drawImage(radarBgCanvas, 0, 0);
+  } else {
+    ctx.fillStyle = '#0d1420';
+    ctx.fillRect(0, 0, w, h);
   }
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - rad);
-  ctx.lineTo(cx, cy + rad);
-  ctx.moveTo(cx - rad, cy);
-  ctx.lineTo(cx + rad, cy);
-  ctx.stroke();
-
-  // Subtle sweeping radar cone
-  const sweepAngle = (state.elapsedTime * 1.6) % (Math.PI * 2);
-  ctx.beginPath();
-  ctx.moveTo(cx, cy);
-  ctx.arc(cx, cy, rad, sweepAngle - 0.35, sweepAngle);
-  ctx.closePath();
-  ctx.fillStyle = 'rgba(212, 174, 106, 0.08)';
-  ctx.fill();
 
   const px = state.player.x;
   const pz = state.player.z;
   const sinY = Math.sin(state.camYaw);
   const cosY = Math.cos(state.camYaw);
 
-  // Helper: project world (wx, wz) relative to player & camera yaw
-  // Camera forward = (-sinY, -cosY), Camera right = (cosY, -sinY)
-  // Radar X = cx + rgt * scale, Radar Y = cy - fwd * scale
-
-  // Walled City boundary circle
   const wallDx = -px;
   const wallDz = -pz;
   const wallRgt = wallDx * cosY - wallDz * sinY;
   const wallFwd = -wallDx * sinY - wallDz * cosY;
-  ctx.strokeStyle = 'rgba(255, 214, 0, 0.34)';
+  ctx.strokeStyle = 'rgba(247, 201, 72, 0.34)';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.arc(cx + wallRgt * scale, cy - wallFwd * scale, CITY_R * scale, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Nearby non-wall buildings (lightweight architectural footprints)
-  ctx.fillStyle = 'rgba(148, 178, 210, 0.22)';
+  // Building voxel blocks
+  ctx.fillStyle = 'rgba(130, 165, 205, 0.24)';
   const buildings = state.buildings;
+  const rangeSq = range * range;
   for (let i = 0; i < buildings.length; i++) {
     const b = buildings[i];
     if (b.isWall) continue;
     const bx = (b.minX + b.maxX) * 0.5 - px;
     const bz = (b.minZ + b.maxZ) * 0.5 - pz;
-    if (bx * bx + bz * bz > range * range) continue;
+    if (bx * bx + bz * bz > rangeSq) continue;
     const rgt = bx * cosY - bz * sinY;
     const fwd = -bx * sinY - bz * cosY;
-    const rx = cx + rgt * scale;
-    const ry = cy - fwd * scale;
-    const bw = Math.max(2, (b.maxX - b.minX) * scale);
-    const bh = Math.max(2, (b.maxZ - b.minZ) * scale);
-    ctx.fillRect(rx - bw * 0.5, ry - bh * 0.5, bw, bh);
+    const rx = Math.round(cx + rgt * scale);
+    const ry = Math.round(cy - fwd * scale);
+    const bw = Math.max(3, Math.round((b.maxX - b.minX) * scale));
+    const bh = Math.max(3, Math.round((b.maxZ - b.minZ) * scale));
+    ctx.fillRect(rx - (bw >> 1), ry - (bh >> 1), bw, bh);
   }
 
-  // Resupply depots (bright cyan/emerald diamonds)
+  // Resupply spots (emerald voxel squares)
   const spots = state.resupplySpots;
   for (let i = 0; i < spots.length; i++) {
     const s = spots[i];
@@ -474,19 +606,40 @@ function drawRadar(state) {
     const dz = s.z - pz;
     const rgt = dx * cosY - dz * sinY;
     const fwd = -dx * sinY - dz * cosY;
-    const rx = cx + rgt * scale;
-    const ry = cy - fwd * scale;
-    ctx.fillStyle = '#00f0b5';
-    ctx.beginPath();
-    ctx.moveTo(rx, ry - 4);
-    ctx.lineTo(rx + 4, ry);
-    ctx.lineTo(rx, ry + 4);
-    ctx.lineTo(rx - 4, ry);
-    ctx.closePath();
-    ctx.fill();
+    const rx = Math.round(cx + rgt * scale);
+    const ry = Math.round(cy - fwd * scale);
+    if (rx < 4 || rx > w - 4 || ry < 4 || ry > h - 4) continue;
+    ctx.fillStyle = '#070a0f';
+    ctx.fillRect(rx - 4, ry - 4, 8, 8);
+    ctx.fillStyle = '#30e88e';
+    ctx.fillRect(rx - 3, ry - 3, 6, 6);
   }
 
-  // Titans
+  // AI Squadmates (alive = role-colored blips; downed = pulsing emerald/gold REVIVE cross!)
+  const allies = state.allies || [];
+  const maxBox = half - 5;
+  const pulseCross = Math.sin((state.elapsedTime || 0) * 8) > 0;
+  for (let i = 0; i < allies.length; i++) {
+    const a = allies[i];
+    const dx = a.x - px;
+    const dz = a.z - pz;
+    const rgt = dx * cosY - dz * sinY;
+    const fwd = -dx * sinY - dz * cosY;
+    const rx = Math.round(Math.max(cx - maxBox, Math.min(cx + maxBox, cx + rgt * scale)));
+    const ry = Math.round(Math.max(cy - maxBox, Math.min(cy + maxBox, cy - fwd * scale)));
+    if (a.downed) {
+      ctx.fillStyle = pulseCross ? '#30e88e' : '#f7c948';
+      ctx.fillRect(rx - 1, ry - 4, 2, 8);
+      ctx.fillRect(rx - 4, ry - 1, 8, 2);
+    } else {
+      ctx.fillStyle = '#070a0f';
+      ctx.fillRect(rx - 3, ry - 3, 6, 6);
+      ctx.fillStyle = `#${(a.accent || 0x2ad4ff).toString(16).padStart(6, '0')}`;
+      ctx.fillRect(rx - 2, ry - 2, 4, 4);
+    }
+  }
+
+  // Titans & Towering Boss Colossi
   const lockedTitan = state.lockState?.active ? state.lockState.titan : null;
   const titans = state.titans;
   for (let i = 0; i < titans.length; i++) {
@@ -494,68 +647,64 @@ function drawRadar(state) {
     if (!t.alive) continue;
     const dx = t.x - px;
     const dz = t.z - pz;
-    let rgt = dx * cosY - dz * sinY;
-    let fwd = -dx * sinY - dz * cosY;
-    const distSq = rgt * rgt + fwd * fwd;
-    const maxWorld = range - 8;
-    if (distSq > maxWorld * maxWorld) {
-      const inv = maxWorld / Math.sqrt(distSq);
-      rgt *= inv;
-      fwd *= inv;
-    }
-    const rx = cx + rgt * scale;
-    const ry = cy - fwd * scale;
+    const rgt = dx * cosY - dz * sinY;
+    const fwd = -dx * sinY - dz * cosY;
+    const rx = Math.round(Math.max(cx - maxBox, Math.min(cx + maxBox, cx + rgt * scale)));
+    const ry = Math.round(Math.max(cy - maxBox, Math.min(cy + maxBox, cy - fwd * scale)));
 
-    if (t.kind === 'armored') {
-      ctx.fillStyle = '#ffd600';
-      ctx.strokeStyle = '#ff2a4b';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(rx, ry - 6);
-      ctx.lineTo(rx + 5.5, ry);
-      ctx.lineTo(rx, ry + 6);
-      ctx.lineTo(rx - 5.5, ry);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+    if (t.isBoss) {
+      ctx.fillStyle = '#070a0f';
+      ctx.fillRect(rx - 6, ry - 6, 12, 12);
+      ctx.fillStyle = '#f2385a';
+      ctx.fillRect(rx - 5, ry - 5, 10, 10);
+      ctx.fillStyle = '#f7c948';
+      ctx.fillRect(rx - 3, ry - 3, 6, 6);
     } else {
-      ctx.fillStyle =
-        t.kind === 'abnormal' ? '#ff6a00' : t.kind === 'thrower' ? '#d946ef' : '#ff2a4b';
-      ctx.beginPath();
-      ctx.arc(rx, ry, 3.8, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fillStyle = '#070a0f';
+      ctx.fillRect(rx - 4, ry - 4, 8, 8);
+      ctx.fillStyle = t.kind === 'abnormal' ? '#ff8c2e' : '#f2385a';
+      ctx.fillRect(rx - 3, ry - 3, 6, 6);
     }
 
     if (t === lockedTitan) {
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(rx, ry, 7.5, 0, Math.PI * 2);
-      ctx.stroke();
+      ctx.lineWidth = 2;
+      ctx.strokeRect(rx - 7, ry - 7, 14, 14);
     }
   }
 
-  // Player directional chevron at center (pointing UP)
-  ctx.fillStyle = '#f3efe6';
-  ctx.strokeStyle = '#091018';
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - 6.5);
-  ctx.lineTo(cx + 5, cy + 5);
-  ctx.lineTo(cx, cy + 2);
-  ctx.lineTo(cx - 5, cy + 5);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
+  // Player voxel chevron at center
+  ctx.fillStyle = '#070a0f';
+  ctx.fillRect(cx - 4, cy - 5, 8, 10);
+  ctx.fillStyle = '#2ad4ff';
+  ctx.fillRect(cx - 1, cy - 5, 2, 2);
+  ctx.fillRect(cx - 2, cy - 3, 4, 2);
+  ctx.fillRect(cx - 3, cy - 1, 6, 3);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(cx - 1, cy - 2, 2, 3);
+}
 
-  ctx.restore();
+export function updateFpsDisplay(fps) {
+  if (!els.fps) return;
+  const rounded = Math.max(1, Math.round(fps));
+  const txt = `${rounded} FPS`;
+  if (uiCache.fpsText !== txt) {
+    uiCache.fpsText = txt;
+    els.fps.textContent = txt;
+    els.fps.classList.toggle('fps-mid', rounded >= 35 && rounded < 52);
+    els.fps.classList.toggle('fps-low', rounded < 35);
+  }
+}
 
-  // Crisp outer radar ring (antique brass)
-  ctx.strokeStyle = 'rgba(212, 174, 106, 0.55)';
-  ctx.lineWidth = 1.8;
-  ctx.beginPath();
-  ctx.arc(cx, cy, rad, 0, Math.PI * 2);
-  ctx.stroke();
+export function syncQualityButtons(quality) {
+  const qUpper = String(quality || 'high').toUpperCase();
+  const shortLbl = qUpper === 'MEDIUM' ? 'MED' : qUpper;
+  const fullLbl = `画質: ${shortLbl}`;
+  if (els.btnQuality) els.btnQuality.textContent = shortLbl;
+  ['btn-title-quality', 'btn-pause-quality'].forEach((id) => {
+    const btn = document.getElementById(id);
+    if (btn) btn.textContent = fullLbl;
+  });
 }
 
 export function updateHUD(state, spdKmh, camera) {
@@ -564,52 +713,89 @@ export function updateHUD(state, spdKmh, camera) {
   const P = state.player;
   const stageDef = STAGE_DEFS[(state.selectedStage || 1) - 1] || STAGE_DEFS[0];
 
-  // Mission Header
-  els.missionName.textContent = stageDef.name;
-  els.waveBadge.textContent = `WAVE ${state.wave}/3`;
+  setTextIfChanged(els.missionName, 'missionName', stageDef.name);
+
   let aliveCount = 0;
   for (let i = 0; i < state.titans.length; i++) {
     if (state.titans[i].alive) aliveCount++;
   }
-  els.remTitans.textContent = `残存 ${aliveCount}体`;
-  els.timer.textContent = fmtTime(state.missionTime);
+  setTextIfChanged(els.remTitans, 'remText', `残存 ${aliveCount}体`);
+  setTextIfChanged(els.timer, 'timerText', fmtTime(state.missionTime));
 
-  els.lv.textContent = `LV.${state.prog.level}`;
-  const expPct = Math.min(100, Math.max(0, (state.prog.exp / Math.max(1, state.prog.expToNext)) * 100));
-  els.expBar.style.width = `${expPct.toFixed(1)}%`;
-
-  els.matIron.textContent = state.prog.mats.iron;
-  els.matCrystal.textContent = state.prog.mats.crystal;
-  els.matCore.textContent = state.prog.mats.core;
+  // Live Squad Ally Statuses, HP Bars & 3D Revive Markers
+  const allies = state.allies || [];
+  for (let i = 0; i < els.squadStats.length; i++) {
+    const al = allies[i];
+    const lbl = al?.statusLabel || '待機';
+    if (uiCache.allyStatuses[i] !== lbl && els.squadStats[i]) {
+      uiCache.allyStatuses[i] = lbl;
+      els.squadStats[i].textContent = lbl;
+    }
+    if (els.squadRows?.[i]) {
+      els.squadRows[i].classList.toggle('downed', Boolean(al?.downed));
+    }
+    if (els.squadHps?.[i] && al) {
+      const hpPct = al.downed ? 0 : Math.max(0, Math.min(100, Math.round((al.hp / Math.max(1, al.maxHp)) * 100)));
+      els.squadHps[i].style.width = `${hpPct}%`;
+    }
+    // 3D-Projected Revive Marker over Downed Ally body!
+    const mk = els.reviveMarkers?.[i];
+    if (mk && al && al.downed && camera) {
+      _projVec.set(al.x, al.y + 3.2, al.z).project(camera);
+      const onScreen = _projVec.z > -1 && _projVec.z < 1 && Math.abs(_projVec.x) <= 1.05 && Math.abs(_projVec.y) <= 1.05;
+      if (onScreen) {
+        const sx = (_projVec.x * 0.5 + 0.5) * window.innerWidth;
+        const sy = (-_projVec.y * 0.5 + 0.5) * window.innerHeight;
+        mk.classList.add('visible');
+        mk.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
+        if (els.reviveDists?.[i]) {
+          const d = Math.round(Math.hypot(al.x - P.x, al.y - P.y, al.z - P.z));
+          els.reviveDists[i].textContent = `${d}M`;
+        }
+      } else {
+        mk.classList.remove('visible');
+      }
+    } else if (mk) {
+      mk.classList.remove('visible');
+    }
+  }
 
   // Airspeedometer & Dynamic Slash Multiplier
   const speedInt = Math.round(spdKmh);
-  els.speed.textContent = speedInt;
-  const spdPct = Math.min(100, (spdKmh / 215) * 100);
-  els.speedBar.style.width = `${spdPct.toFixed(1)}%`;
+  setTextIfChanged(els.speed, 'speedInt', speedInt);
+  const spdPct = Math.min(100, Math.round((spdKmh / 215) * 100));
+  setWidthIfChanged(els.speedBar, 'spdW', `${spdPct}%`);
 
   const slashMul = Math.min(4.5, 1.0 + Math.max(0, spdKmh - 20) / 55);
-  els.atkMul.textContent = `斬撃 x${slashMul.toFixed(1)}`;
-  els.atkMul.classList.toggle('tier-high', slashMul >= 2.2 && slashMul < 3.4);
-  els.atkMul.classList.toggle('tier-max', slashMul >= 3.4);
+  const atkTxt = `斬撃 x${slashMul.toFixed(1)}`;
+  if (uiCache.atkMulText !== atkTxt) {
+    uiCache.atkMulText = atkTxt;
+    els.atkMul.textContent = atkTxt;
+    els.atkMul.classList.toggle('tier-high', slashMul >= 2.2 && slashMul < 3.4);
+    els.atkMul.classList.toggle('tier-max', slashMul >= 3.4);
+  }
 
-  // Anime Radial Speedlines (> 95 km/h)
   if (els.speedlines) {
-    const slOpacity = spdKmh > 95 ? Math.min(0.82, (spdKmh - 95) / 135) : 0;
-    els.speedlines.style.opacity = slOpacity.toFixed(3);
+    const slOpacity = spdKmh > 95 ? Math.min(0.75, (spdKmh - 95) / 135).toFixed(2) : '0';
+    if (uiCache.slOp !== slOpacity) {
+      uiCache.slOp = slOpacity;
+      els.speedlines.style.opacity = slOpacity;
+    }
   }
 
   // Vitality HP
+  const hpCeil = Math.ceil(P.hp);
   const hpPct = Math.max(0, Math.min(100, (P.hp / Math.max(1, P.maxHp)) * 100));
-  els.hpVal.textContent = Math.ceil(P.hp);
-  els.hpMax.textContent = P.maxHp;
-  els.hpBar.style.width = `${hpPct.toFixed(1)}%`;
+  setTextIfChanged(els.hpVal, 'hpVal', hpCeil);
+  setTextIfChanged(els.hpMax, 'hpMax', P.maxHp);
+  setWidthIfChanged(els.hpBar, 'hpW', `${Math.round(hpPct)}%`);
   els.hpPanel.classList.toggle('low-hp', hpPct < 30);
 
   // Gas Pressure
   const gasPct = Math.max(0, Math.min(100, (P.gas / Math.max(1, P.maxGas)) * 100));
-  els.gasVal.textContent = `${Math.round(gasPct)}%`;
-  els.gasBar.style.width = `${gasPct.toFixed(1)}%`;
+  const gasRound = Math.round(gasPct);
+  setTextIfChanged(els.gasVal, 'gasText', `${gasRound}%`);
+  setWidthIfChanged(els.gasBar, 'gasW', `${gasRound}%`);
   els.gasBar.classList.toggle('low', gasPct < 22);
   const isBoosting = !!(
     state.keys['Space'] &&
@@ -620,8 +806,9 @@ export function updateHUD(state, spdKmh, camera) {
 
   // Blade Durability & Spare Slots
   const bladePct = Math.max(0, Math.min(100, P.bladeDur));
-  els.bladeVal.textContent = `${Math.round(bladePct)}%`;
-  els.bladeBar.style.width = `${bladePct.toFixed(1)}%`;
+  const bladeRound = Math.round(bladePct);
+  setTextIfChanged(els.bladeVal, 'bladeText', `${bladeRound}%`);
+  setWidthIfChanged(els.bladeBar, 'bladeW', `${bladeRound}%`);
   els.bladeBar.classList.toggle('low', bladePct < 25);
   els.bladeSwapHint.classList.toggle('visible', bladePct < 25 && P.spareBlades > 0);
 
@@ -634,34 +821,44 @@ export function updateHUD(state, spdKmh, camera) {
 
   // Ultimate Gauge
   const ultPct = Math.max(0, Math.min(100, P.ult));
-  els.ultVal.textContent = ultPct >= 100 ? 'MAX [V]!!' : `${Math.floor(ultPct)}%`;
-  els.ultBar.style.width = `${ultPct.toFixed(1)}%`;
+  const ultFloor = Math.floor(ultPct);
+  setTextIfChanged(els.ultVal, 'ultText', ultPct >= 100 ? 'MAX [V]' : `${ultFloor}%`);
+  setWidthIfChanged(els.ultBar, 'ultW', `${ultFloor}%`);
   els.ultBar.classList.toggle('ready', ultPct >= 100);
 
   // Skill Cooldowns
   const spiralCd = Math.max(0, P.spiralCd || 0);
-  const spiralPct = Math.min(100, (spiralCd / 5.5) * 100);
-  els.cdSpiral.style.height = `${spiralPct.toFixed(1)}%`;
-  els.cdTxtSpiral.textContent = spiralCd > 0.05 ? `${spiralCd.toFixed(1)}s` : 'READY';
+  const spiralH = `${Math.round(Math.min(100, (spiralCd / 5.5) * 100))}%`;
+  if (uiCache.spiralH !== spiralH) {
+    uiCache.spiralH = spiralH;
+    els.cdSpiral.style.height = spiralH;
+  }
+  setTextIfChanged(els.cdTxtSpiral, 'spiralTxt', spiralCd > 0.05 ? `${spiralCd.toFixed(1)}s` : 'READY');
   els.skillSpiral.classList.toggle('ready', spiralCd <= 0.05);
 
   const flashCd = Math.max(0, P.flashCd || 0);
-  const flashPct = Math.min(100, (flashCd / 10.0) * 100);
-  els.cdFlash.style.height = `${flashPct.toFixed(1)}%`;
-  els.cdTxtFlash.textContent = flashCd > 0.05 ? `${flashCd.toFixed(1)}s` : 'READY';
+  const flashH = `${Math.round(Math.min(100, (flashCd / 10.0) * 100))}%`;
+  if (uiCache.flashH !== flashH) {
+    uiCache.flashH = flashH;
+    els.cdFlash.style.height = flashH;
+  }
+  setTextIfChanged(els.cdTxtFlash, 'flashTxt', flashCd > 0.05 ? `${flashCd.toFixed(1)}s` : 'READY');
   els.skillFlash.classList.toggle('ready', flashCd <= 0.05);
 
   const ultReady = ultPct >= 100;
-  els.cdUlt.style.height = `${(100 - ultPct).toFixed(1)}%`;
-  els.cdTxtUlt.textContent = P.ultTimer > 0 ? 'ACTIVE!!' : ultReady ? 'MAX!!' : `${Math.floor(ultPct)}%`;
+  const ultH = `${Math.round(100 - ultPct)}%`;
+  if (uiCache.ultH !== ultH) {
+    uiCache.ultH = ultH;
+    els.cdUlt.style.height = ultH;
+  }
+  setTextIfChanged(els.cdTxtUlt, 'ultCdTxt', P.ultTimer > 0 ? 'ACTIVE' : ultReady ? 'READY' : `${ultFloor}%`);
   els.skillUlt.classList.toggle('ready', ultReady || P.ultTimer > 0);
 
-  // Sync Weapon Dock if weapon or spear count changed
   if (P.weapon !== lastWeaponIdx || P.spears !== lastSpearCount) {
     syncWeaponDock(state);
   }
 
-  // Dynamic Center Reticle
+  // Dynamic Center Voxel Reticle
   const preview = state.hookPreview;
   const hookedAny = P.wireL.active || P.wireR.active;
   els.reticle.classList.toggle('hook-locked', hookedAny);
@@ -672,9 +869,9 @@ export function updateHUD(state, spdKmh, camera) {
   els.retL.classList.toggle('preview', !P.wireL.active && Boolean(preview));
   els.retR.classList.toggle('active', P.wireR.active);
   els.retR.classList.toggle('preview', !P.wireR.active && Boolean(preview));
-  els.retDist.textContent = preview && preview.dist ? `${Math.round(preview.dist)}m` : '';
+  setTextIfChanged(els.retDist, 'retDist', preview && preview.dist ? `${Math.round(preview.dist)}M` : '');
 
-  // Sweet-Spot Timing Ring
+  // Sweet-Spot Timing Voxel Frame
   const sw = state.sweetSpot;
   if (sw && sw.visible) {
     els.sweetRing.classList.add('visible');
@@ -682,12 +879,12 @@ export function updateHUD(state, spdKmh, camera) {
     els.sweetRing.classList.toggle('behind', Boolean(sw.behind));
     const scale = Math.max(0.7, Math.min(2.05, sw.ratio ?? 1));
     els.sweetRing.style.transform = `translate(-50%, -50%) scale(${scale.toFixed(3)})`;
-    els.sweetLabel.textContent = sw.inSweet ? (sw.behind ? 'NAPE CLEAVE!!' : 'STRIKE!') : '';
+    setTextIfChanged(els.sweetLabel, 'sweetLbl', sw.inSweet ? (sw.behind ? 'NAPE CLEAVE' : 'STRIKE') : '');
   } else {
     els.sweetRing.classList.remove('visible', 'in-sweet', 'behind');
   }
 
-  // 3D-Projected Lock-On Marker
+  // 3D-Projected Voxel Lock-On Bracket
   const lk = state.lockState;
   if (lk && lk.active && lk.titan && lk.titan.alive && camera) {
     const t = lk.titan;
@@ -709,7 +906,7 @@ export function updateHUD(state, spdKmh, camera) {
       els.lockMarker.classList.toggle('is-nape', partKey === 'nape');
       els.lockMarker.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
       els.lockPartName.textContent = PART_NAMES_JP[partKey] || partKey.toUpperCase();
-      els.lockDist.textContent = `${Math.round(dist)}m`;
+      els.lockDist.textContent = `${Math.round(dist)}M`;
 
       const partObj = t.parts?.[partKey];
       let pct = 100;
@@ -723,7 +920,7 @@ export function updateHUD(state, spdKmh, camera) {
       if (t.kind === 'armored' && (t.armorHp > 0 || t.armored) && partKey === 'nape') {
         tag = 'ARMOR [2:雷槍]';
       }
-      els.lockHpFill.style.width = `${pct.toFixed(1)}%`;
+      els.lockHpFill.style.width = `${Math.round(pct)}%`;
       els.lockStateTag.textContent = tag;
     } else {
       els.lockMarker.classList.remove('visible');
@@ -732,51 +929,114 @@ export function updateHUD(state, spdKmh, camera) {
     els.lockMarker.classList.remove('visible');
   }
 
-  // Danger & Resupply Alerts
-  els.dangerAlert.classList.toggle('visible', Boolean(state.nearDanger));
+  const hz = P.hazard;
+  const showHz = Boolean(hz && (hz.type === 'grabbed' || hz.type === 'wire_grabbed'));
+  els.dangerAlert.textContent = state.dangerText || '⚠ 危険 [SHIFT] ジャスト回避!';
+  els.dangerAlert.classList.toggle('visible', Boolean(state.nearDanger) && !showHz);
   els.resupplyAlert.classList.toggle('visible', Boolean(state.resupplied));
 
-  // Smooth Boss Trail Catchup
+  // Hazard Struggle Overlay (Grabbed by Titan OR Wire Snatched!)
+  if (els.hazardPanel) {
+    els.hazardPanel.classList.toggle('hidden', !showHz);
+    if (showHz) {
+      const isGrab = hz.type === 'grabbed';
+      els.hazardTitle.textContent = isGrab ? '⚠ 巨人に捕食される!!' : '⚠ ワイヤーを掴まれた!!';
+      els.hazardSub.textContent = isGrab
+        ? '[SPACE / 左クリック 連打] で指を斬って脱出せよ!!'
+        : '[SHIFT] または [SPACE / クリック連打] でワイヤー切断!!';
+      const strPct = Math.max(0, Math.min(100, Math.round(hz.struggle || 0)));
+      const timePct = Math.max(0, Math.min(100, Math.round(((hz.timer || 0) / Math.max(0.1, hz.maxTimer || 1)) * 100)));
+      els.hzStruggleFill.style.width = `${strPct}%`;
+      els.hzTimeFill.style.width = `${timePct}%`;
+    }
+  }
+
+  // Proximity Revive Progress Bar
+  const rv = state.reviveState;
+  if (els.revivePanel) {
+    const showRv = Boolean(rv && rv.active && rv.ally);
+    els.revivePanel.classList.toggle('hidden', !showRv);
+    if (showRv) {
+      const pct = Math.round(rv.progress || 0);
+      els.reviveLabel.textContent = `✚ ${rv.ally.name} を蘇生中...`;
+      els.revivePct.textContent = `${pct}%`;
+      els.reviveBarFill.style.width = `${pct}%`;
+    }
+  }
+
+  // Keep Boss HUD synchronized (handles both single boss & twin colossi cleanly!)
+  updateBossHUD(state.titans);
   if (els.bossHud && !els.bossHud.classList.contains('hidden')) {
-    const curFill = parseFloat(els.bossHpFill.style.width) || 0;
-    if (bossTrailPct > curFill) {
-      bossTrailPct = Math.max(curFill, bossTrailPct - 0.55);
+    if (bossTrailPct > bossHpPct) {
+      bossTrailPct = Math.max(bossHpPct, bossTrailPct - 0.55);
       els.bossHpTrail.style.width = `${bossTrailPct.toFixed(1)}%`;
     }
   }
 
-  // Tactical Radar
-  drawRadar(state);
+  drawVoxelRadar(state);
 }
 
-export function updateBossHUD(titan) {
-  if (!els.bossHud || !titan) return;
-  if (!titan.alive) {
+export function updateBossHUD(titanOrList) {
+  if (!els.bossHud || !titanOrList) return;
+
+  let bosses = [];
+  if (Array.isArray(titanOrList)) {
+    for (let i = 0; i < titanOrList.length; i++) {
+      if (titanOrList[i].isBoss && titanOrList[i].alive) bosses.push(titanOrList[i]);
+    }
+  } else if (titanOrList.alive) {
+    bosses = [titanOrList];
+  }
+
+  if (bosses.length === 0) {
     hideBossHUD();
     return;
   }
 
   els.bossHud.classList.remove('hidden');
-  const maxHp = Math.max(1, titan.maxHp || 1200);
-  const hp = Math.max(0, titan.hp || 0);
-  const pct = Math.max(0, Math.min(100, (hp / maxHp) * 100));
 
-  els.bossName.textContent = titan.name || '鎧の巨像 // ARMORED TITAN';
+  let totalHp = 0;
+  let totalMax = 0;
+  let anyArmored = false;
+  for (let i = 0; i < bosses.length; i++) {
+    totalHp += Math.max(0, bosses[i].hp || 0);
+    totalMax += Math.max(1, bosses[i].maxHp || 1200);
+    if ((bosses[i].armorHp && bosses[i].armorHp > 0) || bosses[i].armored) anyArmored = true;
+  }
+
+  const pct = Math.max(0, Math.min(100, (totalHp / Math.max(1, totalMax)) * 100));
+  bossHpPct = pct;
+
+  const shortTitle =
+    bosses.length > 1
+      ? `双璧超巨像 (${bosses.length}体)`
+      : (bosses[0].name || '超巨像').split('//')[0].trim();
+
+  els.bossName.textContent = shortTitle;
   els.bossHpFill.style.width = `${pct.toFixed(1)}%`;
   if (pct > bossTrailPct) {
     bossTrailPct = pct;
     els.bossHpTrail.style.width = `${pct.toFixed(1)}%`;
   }
-  els.bossHpText.textContent = `${Math.ceil(hp)} / ${Math.ceil(maxHp)}`;
+  els.bossHpText.textContent = `${Math.ceil(totalHp)} / ${Math.ceil(totalMax)}`;
 
-  const armored = Boolean((titan.armorHp && titan.armorHp > 0) || titan.armored);
-  els.bossTag.textContent = armored ? '硬質装甲 ACTIVE' : '装甲破壊 EXPOSED!!';
-  els.bossTag.classList.toggle('broken', !armored);
+  const anyEnraged = bosses.some((b) => b.enraged || b.phase >= 2);
+  if (anyEnraged) {
+    els.bossTag.textContent = anyArmored ? 'P2 狂乱・装甲' : 'P2 狂乱覚醒';
+    els.bossTag.classList.add('broken');
+  } else if (bosses.some((b) => b.kind === 'armored')) {
+    els.bossTag.textContent = anyArmored ? 'P1 ARMOR' : 'P1 EXPOSED';
+    els.bossTag.classList.toggle('broken', !anyArmored);
+  } else {
+    els.bossTag.textContent = 'P1 COLOSSUS';
+    els.bossTag.classList.remove('broken');
+  }
 }
 
 export function hideBossHUD() {
   if (!els.bossHud) return;
   els.bossHud.classList.add('hidden');
+  bossHpPct = 100;
   bossTrailPct = 100;
 }
 
@@ -787,15 +1047,14 @@ export function addKillfeed(text) {
   item.textContent = text;
   els.killfeed.prepend(item);
 
-  // Strict AAA cap: max 2 sleek lines so combat view stays unobstructed!
-  while (els.killfeed.children.length > 2) {
+  while (els.killfeed.children.length > 3) {
     els.killfeed.lastElementChild?.remove();
   }
 
   window.setTimeout(() => {
     item.classList.add('fade-out');
-    window.setTimeout(() => item.remove(), 300);
-  }, 2400);
+    window.setTimeout(() => item.remove(), 280);
+  }, 3000);
 }
 
 export function showBanner(title, sub = '', durMs = 1800) {
@@ -803,7 +1062,6 @@ export function showBanner(title, sub = '', durMs = 1800) {
   els.bannerTitle.textContent = title || '';
   els.bannerSub.textContent = sub || '';
   els.banner.classList.remove('active');
-  // Force reflow to restart CSS slam animation
   void els.banner.offsetWidth;
   els.banner.classList.add('active');
 
@@ -832,43 +1090,40 @@ export function showCutIn(title, sub = '', durMs = 1600) {
   }, durMs);
 }
 
-export function spawnOno(text, cls = 'gold', xPct = 68, yPct = 30) {
+export function spawnOno(text, cls = 'gold', xPct = 66, yPct = 28) {
   const layer = document.getElementById('fx-layer');
   if (!layer || !text) return;
 
-  // Keep at most 2 crisp onomatopoeia elements on screen so view is never cluttered
   const existing = layer.querySelectorAll('.ono-pop');
   if (existing.length >= 2) existing[0].remove();
 
+  const label = VOXEL_CALLOUT_MAP[text] || String(text).replace(/!!+$/g, '');
   const el = document.createElement('div');
   el.className = `ono-pop ono-${cls}`;
-  el.textContent = text;
-  const safeX = Math.max(18, Math.min(82, xPct + (Math.random() - 0.5) * 4));
-  const safeY = Math.max(16, Math.min(54, yPct + (Math.random() - 0.5) * 4));
-  const tilt = (Math.random() - 0.5) * 12;
+  el.textContent = label;
+  const safeX = Math.max(22, Math.min(78, xPct + (Math.random() - 0.5) * 4));
+  const safeY = Math.max(18, Math.min(50, yPct + (Math.random() - 0.5) * 4));
   el.style.left = `${safeX}%`;
   el.style.top = `${safeY}%`;
-  el.style.setProperty('--ono-rot', `${tilt.toFixed(1)}deg`);
 
   layer.appendChild(el);
-  window.setTimeout(() => el.remove(), 680);
+  window.setTimeout(() => el.remove(), 700);
 }
 
 export function popDmg(worldPos, text, cls = 'white', camera = null) {
   const layer = document.getElementById('fx-layer');
   if (!layer || text === undefined || text === null) return;
 
-  let sx = window.innerWidth * 0.5 + (Math.random() - 0.5) * 50;
-  let sy = window.innerHeight * 0.38 + (Math.random() - 0.5) * 32;
+  let sx = window.innerWidth * 0.5 + (Math.random() - 0.5) * 44;
+  let sy = window.innerHeight * 0.38 + (Math.random() - 0.5) * 28;
 
   if (worldPos && camera) {
     _projVec.set(worldPos.x, worldPos.y, worldPos.z).project(camera);
     if (_projVec.z >= 1 || _projVec.z <= -1) return;
-    sx = (_projVec.x * 0.5 + 0.5) * window.innerWidth + (Math.random() - 0.5) * 20;
-    sy = (-_projVec.y * 0.5 + 0.5) * window.innerHeight + (Math.random() - 0.5) * 18;
+    sx = (_projVec.x * 0.5 + 0.5) * window.innerWidth + (Math.random() - 0.5) * 18;
+    sy = (-_projVec.y * 0.5 + 0.5) * window.innerHeight + (Math.random() - 0.5) * 16;
   }
 
-  // Strict HUD Safe-Zone clamp so damage popups NEVER overlap bottom weapon/skill HUD!
   sx = Math.max(90, Math.min(window.innerWidth - 90, sx));
   sy = Math.max(window.innerHeight * 0.14, Math.min(window.innerHeight * 0.66, sy));
 
@@ -879,10 +1134,10 @@ export function popDmg(worldPos, text, cls = 'white', camera = null) {
   el.style.top = `${sy.toFixed(1)}px`;
 
   layer.appendChild(el);
-  window.setTimeout(() => el.remove(), 780);
+  window.setTimeout(() => el.remove(), 740);
 }
 
-export function triggerImpactFrame(ms = 75, state = null) {
+export function triggerImpactFrame(ms = 70, state = null) {
   if (state) {
     state.impactTimer = Math.max(state.impactTimer || 0, ms / 1000);
   }
@@ -895,7 +1150,7 @@ export function triggerImpactFrame(ms = 75, state = null) {
   }, ms);
 }
 
-export function flashOverlay(id, durMs = 260, peakOpacity = 0.85) {
+export function flashOverlay(id, durMs = 240, peakOpacity = 0.8) {
   const el = document.getElementById(id);
   if (!el) return;
   el.style.transition = 'none';
@@ -904,7 +1159,6 @@ export function flashOverlay(id, durMs = 260, peakOpacity = 0.85) {
   const prev = overlayTimers.get(id);
   if (prev) window.clearTimeout(prev);
 
-  // Next frame fade out cleanly
   requestAnimationFrame(() => {
     el.style.transition = `opacity ${Math.max(80, durMs)}ms ease-out`;
     el.style.opacity = '0';
@@ -925,27 +1179,16 @@ export function syncWeaponDock(state) {
 
   WEAPON_SPECS.forEach((w, idx) => {
     const slot = els.wepSlots[idx];
-    const lvEl = els.wepLvs[idx];
     const subEl = els.wepSubs[idx];
     if (!slot) return;
 
-    const unlocked = Boolean(state.prog.unlocked[idx]);
-    slot.classList.toggle('active', P.weapon === idx && unlocked);
-    slot.classList.toggle('locked', !unlocked);
+    slot.classList.toggle('active', P.weapon === idx);
+    slot.classList.remove('locked');
 
-    if (lvEl) {
-      lvEl.textContent = unlocked ? `LV.${state.prog.wepLv[idx] || 1}` : 'LOCK';
-    }
     if (subEl) {
-      if (!unlocked) {
-        subEl.textContent = '[B] 製造';
-      } else if (idx === 1) {
-        subEl.textContent = `${P.spears} / ${P.maxSpears}`;
-      } else if (idx === 2) {
-        subEl.textContent = '重斬撃';
-      } else {
-        subEl.textContent = '高速連撃';
-      }
+      if (idx === 1) subEl.textContent = `${P.spears} / ${P.maxSpears}`;
+      else if (idx === 2) subEl.textContent = '重斬撃';
+      else subEl.textContent = '高速連撃';
     }
   });
 }

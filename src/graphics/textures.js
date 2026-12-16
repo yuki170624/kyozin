@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
-const TEX_SIZE = 512;
-const SPRITE_SIZE = 256;
+const TEX_SIZE = 128;
+const SPRITE_SIZE = 128;
 
 // ============================================================================
 // Fast Deterministic PRNG & Seamless Tileable 2D Noise / fBm Engine
@@ -128,15 +128,19 @@ function configureTexture(canvas, isSRGB, repeat = true) {
   if (repeat) {
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
-    tex.anisotropy = 8;
+    tex.anisotropy = 4;
+    // Crisp voxel pixel-art sampling for architectural & terrain surfaces
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.NearestMipmapLinearFilter;
+    tex.magFilter = THREE.NearestFilter;
   } else {
     tex.wrapS = THREE.ClampToEdgeWrapping;
     tex.wrapT = THREE.ClampToEdgeWrapping;
-    tex.anisotropy = 4;
+    tex.anisotropy = 2;
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
   }
-  tex.generateMipmaps = true;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
   tex.needsUpdate = true;
   return tex;
 }

@@ -5,6 +5,7 @@ import * as shaders from './graphics/shaders.js';
 import { createPostProcessing } from './graphics/postprocess.js';
 import { buildWalledCity } from './world/cityBuilder.js';
 import { createScoutModel } from './entities/scoutModel.js';
+import { spawnAllySquad, updateAllySquad, clearAllySquad } from './entities/allySquad.js';
 import { createVFXSystem } from './fx/vfx.js';
 import { AudioFX } from './audio/soundEngine.js';
 import { findHookTarget, fireWire, releaseWire, updatePlayerPhysics } from './gameplay/physics.js';
@@ -18,6 +19,7 @@ import {
   triggerFlashSignal,
   triggerUltimate,
   triggerEvade,
+  handleStruggleInput,
   swapBlades,
   cycleLockOn,
   updateCombatEntities,
@@ -25,8 +27,8 @@ import {
 import {
   loadProgression,
   saveProgression,
-  craftOrUpgradeWeapon,
 } from './gameplay/progression.js';
+import { STAGE_DEFS } from './core/config.js';
 import * as hud from './ui/hud.js';
 import * as screens from './ui/screens.js';
 
@@ -34,6 +36,54 @@ const state = createGameState();
 
 let scene, camera, renderer, clock;
 let texLib, world, postFX, scout, vfx;
+
+// Zero-allocation scratch vectors & FPS/Quality state
+const _pPos = new THREE.Vector3();
+const _titleSteamPos = new THREE.Vector3();
+const QUALITY_ORDER = ['high', 'medium', 'low'];
+let graphicsQuality = 'high';
+try {
+  const savedQ = localStorage.getItem('aero_slayer_quality');
+  if (QUALITY_ORDER.includes(savedQ)) graphicsQuality = savedQ;
+} catch (_) {}
+
+let fpsAccumFrames = 0;
+let fpsAccumTime = 0;
+let currentFps = 60;
+let renderFrameIdx = 0;
+
+function applyGraphicsQuality(q, notify = false) {
+  graphicsQuality = QUALITY_ORDER.includes(q) ? q : 'high';
+  try {
+    localStorage.setItem('aero_slayer_quality', graphicsQuality);
+  } catch (_) {}
+
+  const dprMax = graphicsQuality === 'high' ? 1.2 : graphicsQuality === 'medium' ? 1.0 : 0.85;
+  if (renderer) {
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprMax));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = graphicsQuality !== 'low';
+  }
+  if (world && world.setShadowQuality) {
+    world.setShadowQuality(graphicsQuality);
+  }
+  if (postFX && postFX.setQuality) {
+    postFX.setQuality(graphicsQuality);
+  }
+  hud.syncQualityButtons(graphicsQuality);
+  if (notify && state.appState === 'playing') {
+    const label = graphicsQuality === 'high' ? 'HIGH (高画質・軽量)' : graphicsQuality === 'medium' ? 'MED (バランス)' : 'LOW (最軽量FPS優先)';
+    hud.addKillfeed(`画質モード: ${label}`);
+  }
+}
+
+function cycleGraphicsQuality() {
+  const idx = QUALITY_ORDER.indexOf(graphicsQuality);
+  const next = QUALITY_ORDER[(idx + 1) % QUALITY_ORDER.length];
+  AudioFX.ui();
+  applyGraphicsQuality(next, true);
+}
 
 function lockPointer() {
   const canvas = document.getElementById('game-canvas');
@@ -55,10 +105,6 @@ function unlockPointer() {
 
 function switchWeapon(idx) {
   const i = ((idx % 3) + 3) % 3;
-  if (!state.prog.unlocked[i]) {
-    hud.showBanner('未作成の兵装!!', '[B] キーの工房で作成しろ！', 1200);
-    return;
-  }
   state.player.weapon = i;
   if (scout) scout.setWeapon(i);
   hud.syncWeaponDock(state);
@@ -81,19 +127,18 @@ function getDeps() {
 
 function spawnTitleShowcaseTitans() {
   clearCombatEntities(state, scene);
+  clearAllySquad(state, scene);
   const deps = getDeps();
-  // Dramatic showcase titans framed for the heroic low-angle rooftop title shot!
-  const boss = spawnTitan('armored', -2, -32, state, deps);
-  boss.yaw = 0.15;
-  const ab = spawnTitan('abnormal', -28, -16, state, deps);
+  // Dramatic Voxel Raid showcase: 60m-class Towering Red Colossal Titan + Beast Titan + flying Ally Squad!
+  const boss = spawnTitan('armored', -2, -52, state, deps, { sc: 3.75, isBoss: true });
+  boss.yaw = 0.12;
+  const ab = spawnTitan('abnormal', -30, -18, state, deps);
   ab.yaw = 0.65;
-  const nrm = spawnTitan('normal', 26, -24, state, deps);
-  nrm.yaw = -0.45;
-  spawnTitan('thrower', -46, -68, state, deps);
+  const thrower = spawnTitan('thrower', 32, -34, state, deps, { sc: 1.85, isBoss: false });
+  thrower.yaw = -0.45;
   hud.hideBossHUD();
   AudioFX.bossActive = false;
 
-  // Position our Scout heroically perched on a stone/rooftop vantage overlooking the Armored Colossus!
   if (scout) {
     state.player.x = 7.5;
     state.player.y = 14.5;
@@ -108,6 +153,7 @@ function spawnTitleShowcaseTitans() {
     scout.root.visible = true;
     scout.setWeapon(0);
   }
+  spawnAllySquad(state, scene);
 }
 
 function startGame(stageOverride = null) {
@@ -122,12 +168,11 @@ function startGame(stageOverride = null) {
   document.getElementById('hud')?.classList.remove('hidden');
 
   clearCombatEntities(state, scene);
+  clearAllySquad(state, scene);
 
   const prevWeapon = state.player.weapon;
   state.player = createInitialPlayerState();
-  state.player.maxHp = 100 + (state.prog.level - 1) * 10;
-  state.player.hp = state.player.maxHp;
-  state.player.weapon = state.prog.unlocked[prevWeapon] ? prevWeapon : 0;
+  state.player.weapon = prevWeapon;
 
   state.camYaw = 0;
   state.camPitch = 0.12;
@@ -138,6 +183,9 @@ function startGame(stageOverride = null) {
   state.kills = 0;
   state.crits = 0;
   state.justEvades = 0;
+  state.revives = 0;
+  state.squadDamage = 0;
+  state.defeatReason = null;
   state.hitstop = 0;
   state.slowMoTimer = 0;
   state.screenShake = 0;
@@ -154,9 +202,10 @@ function startGame(stageOverride = null) {
 
   state.appState = 'playing';
   AudioFX.inGame = true;
-  AudioFX.bossActive = false;
+  AudioFX.bossActive = true;
 
   spawnWave(1, state, getDeps());
+  spawnAllySquad(state, scene);
   lockPointer();
 }
 
@@ -234,31 +283,21 @@ function toggleMouseOnly() {
 
 const uiHandlers = {
   onStartGame: (st) => startGame(st),
-  onOpenForge: (fromTitle) => screens.openForge(fromTitle, state, uiHandlers),
-  onCloseForge: () => {
-    screens.closeForge(state, uiHandlers);
-    if (!state.forgeFromTitle && state.appState === 'playing') lockPointer();
-  },
   onToggleBgm: () => {
     AudioFX.init();
     AudioFX.toggleBgm();
     hud.syncBgmButtons(AudioFX.bgmOn);
   },
+  onCycleQuality: () => cycleGraphicsQuality(),
   onTogglePause: () => togglePause(),
   onReturnToTitle: () => returnToTitle(),
   onToggleMouseOnly: () => toggleMouseOnly(),
   onLockPointer: () => lockPointer(),
   onSelectStage: (st) => {
-    state.selectedStage = Math.max(1, Math.min(5, st));
+    state.selectedStage = Math.max(1, Math.min(STAGE_DEFS.length, st));
     AudioFX.ui();
-    screens.renderForgeModal(state, uiHandlers);
+    screens.updateTitleBest(state);
   },
-  onCraftOrUpgrade: (idx) => {
-    craftOrUpgradeWeapon(idx, state, getDeps());
-    screens.renderForgeModal(state, uiHandlers);
-    hud.syncWeaponDock(state);
-  },
-  onLaunchFromForge: () => startGame(state.selectedStage),
   onSelectWeapon: (idx) => switchWeapon(idx),
   onTriggerSkill: (skillId) => {
     if (state.appState !== 'playing') return;
@@ -352,6 +391,10 @@ function bindInputs() {
       uiHandlers.onToggleBgm();
       return;
     }
+    if (e.code === 'KeyH' && !e.repeat && state.appState === 'title') {
+      document.getElementById('title-controls-drawer')?.classList.toggle('hidden');
+      return;
+    }
     if (e.code === 'KeyG' && !e.repeat) {
       toggleMouseOnly();
       return;
@@ -359,16 +402,6 @@ function bindInputs() {
     if (e.code === 'Tab' && state.appState === 'playing') {
       e.preventDefault();
       if (!e.repeat) cycleLockOn(state, getDeps());
-      return;
-    }
-    if (e.code === 'KeyB' && !e.repeat) {
-      const fg = document.getElementById('forge-modal');
-      if (fg && !fg.classList.contains('hidden')) uiHandlers.onCloseForge();
-      else if (state.appState === 'title' || state.appState === 'paused' || state.appState === 'result') {
-        uiHandlers.onOpenForge(state.appState === 'title');
-      } else if (state.appState === 'playing') {
-        uiHandlers.onOpenForge(false);
-      }
       return;
     }
     if (e.code === 'Escape' && !e.repeat && (state.appState === 'playing' || state.appState === 'paused')) {
@@ -387,6 +420,11 @@ function bindInputs() {
     if (e.code === 'KeyC' && !e.repeat) triggerFlashSignal(state, deps);
     if (e.code === 'KeyV' && !e.repeat) triggerUltimate(state, deps);
     if (e.code === 'KeyR' && !e.repeat) swapBlades(state, deps);
+    if (e.code === 'Space' && !e.repeat) {
+      if (state.player.hazard?.type === 'grabbed' || state.player.hazard?.type === 'wire_grabbed') {
+        handleStruggleInput(state, deps);
+      }
+    }
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { if (!e.repeat) triggerEvade(state, camera, deps); }
     if (e.code === 'F6' && !e.repeat && window.__AERO_DEBUG__) { e.preventDefault(); window.__AERO_DEBUG__.setupActionShot('swing'); }
     if (e.code === 'F7' && !e.repeat && window.__AERO_DEBUG__) { e.preventDefault(); window.__AERO_DEBUG__.setupActionShot('cleave'); }
@@ -421,13 +459,17 @@ function update(rawDt) {
   }
 
   if (state.appState === 'title') {
+    if (world && world.updateShadowFocus) {
+      world.updateShadowFocus(0, -12);
+    }
     // Animate showcase titans & heroic rooftop Scout in the live golden-hour city background
     for (const t of state.titans) {
       if (t.alive && t.rig && t.rig.updateAnim) {
         t.stride += rawDt * 1.1;
         t.rig.updateAnim(rawDt, t, state.elapsedTime);
-        if (Math.random() < 0.14 && vfx) {
-          vfx.spawnTitanSteam(new THREE.Vector3(t.x, (t.isBoss ? 12 : 9) * t.sc, t.z), t.sc);
+        if (Math.random() < 0.11 && vfx) {
+          _titleSteamPos.set(t.x, (t.isBoss ? 12 : 9) * t.sc, t.z);
+          vfx.spawnTitanSteam(_titleSteamPos, t.sc);
         }
       }
     }
@@ -435,13 +477,15 @@ function update(rawDt) {
       scout.root.visible = true;
       scout.update(rawDt, state, state.elapsedTime);
     }
+    updateAllySquad(rawDt, state, getDeps());
     updateCamera(rawDt, state, camera);
     if (vfx) vfx.update(rawDt, rawDt, camera.position);
     return;
   }
 
   if (state.appState !== 'playing') {
-    if (vfx) vfx.update(rawDt * 0.25, rawDt, new THREE.Vector3(state.player.x, state.player.y, state.player.z));
+    _pPos.set(state.player.x, state.player.y, state.player.z);
+    if (vfx) vfx.update(rawDt * 0.25, rawDt, _pPos);
     return;
   }
 
@@ -451,7 +495,8 @@ function update(rawDt) {
 
   if (state.hitstop > 0) {
     state.hitstop -= rawDt;
-    if (vfx) vfx.update(rawDt * 0.05, rawDt, new THREE.Vector3(state.player.x, state.player.y, state.player.z));
+    _pPos.set(state.player.x, state.player.y, state.player.z);
+    if (vfx) vfx.update(rawDt * 0.05, rawDt, _pPos);
     updateCamera(rawDt, state, camera);
     return;
   }
@@ -477,7 +522,10 @@ function update(rawDt) {
   // Combat entities, titans, boulders, spears, skills
   updateCombatEntities(dt, rawDt, state, camera, deps);
 
-  // Scout character rig, fluttering cape, 3D steel wires
+  // Voxel AI Survey Corps Squadmates flying & coordinating Boss Raid strikes!
+  updateAllySquad(dt, state, deps);
+
+  // Scout character rig, voxel cape, 3D steel wires
   if (scout) {
     scout.update(rawDt, state, state.elapsedTime);
   }
@@ -485,9 +533,14 @@ function update(rawDt) {
   // Dynamic AAA third-person camera
   updateCamera(rawDt, state, camera);
 
-  // Particles & volumetric VFX
-  const pPos = new THREE.Vector3(state.player.x, state.player.y + 1.2, state.player.z);
-  if (vfx) vfx.update(dt, rawDt, pPos);
+  // Keep crisp player-centered dynamic shadow frustum (texel-snapped)
+  if (world && world.updateShadowFocus) {
+    world.updateShadowFocus(state.player.x, state.player.z);
+  }
+
+  // Particles & volumetric VFX (zero per-frame Vector3 allocation)
+  _pPos.set(state.player.x, state.player.y + 1.2, state.player.z);
+  if (vfx) vfx.update(dt, rawDt, _pPos);
 
   const spdKmh = Math.hypot(state.player.vx, state.player.vy, state.player.vz) * 3.6;
   if (spdKmh > state.topSpeedKmh) state.topSpeedKmh = spdKmh;
@@ -501,13 +554,33 @@ function animate() {
   requestAnimationFrame(animate);
   if (!clock || !renderer || !scene || !camera) return;
   const rawDt = Math.min(0.05, clock.getDelta());
+
+  // Rolling FPS monitor (updates HUD every 0.35s)
+  fpsAccumFrames++;
+  fpsAccumTime += rawDt;
+  if (fpsAccumTime >= 0.35) {
+    currentFps = fpsAccumFrames / Math.max(0.001, fpsAccumTime);
+    fpsAccumFrames = 0;
+    fpsAccumTime = 0;
+    if (state.appState === 'playing') {
+      hud.updateFpsDisplay(currentFps);
+    }
+  }
+
   update(rawDt);
 
+  // Refresh dynamic shadow map every 2nd frame (50% less shadow-pass GPU work, visually seamless)
+  renderFrameIdx++;
+  if (renderer.shadowMap.enabled && (renderFrameIdx & 1) === 0) {
+    renderer.shadowMap.needsUpdate = true;
+  }
+
   const spdKmh = Math.hypot(state.player.vx, state.player.vy, state.player.vz) * 3.6;
-  const speedNorm = state.appState === 'playing' ? THREE.MathUtils.clamp((spdKmh - 50) / 140, 0, 1) : 0;
+  const speedNorm = state.appState === 'playing' ? THREE.MathUtils.clamp((spdKmh - 42) / 135, 0, 1) : 0;
 
   if (postFX) {
     postFX.render(rawDt, {
+      speed: speedNorm,
       speedNorm,
       damage: state.damageFlash,
       slowMo: state.slowMoTimer > 0 ? 1.0 : 0.0,
@@ -541,6 +614,16 @@ function installDebugHook() {
       },
       buildingsCount: state.buildings.length,
     }),
+    getPerf: () => ({
+      fps: Math.round(currentFps),
+      quality: graphicsQuality,
+      pixelRatio: renderer ? renderer.getPixelRatio() : 1,
+      calls: renderer ? renderer.info.render.calls : 0,
+      triangles: renderer ? renderer.info.render.triangles : 0,
+      geometries: renderer ? renderer.info.memory.geometries : 0,
+      textures: renderer ? renderer.info.memory.textures : 0,
+    }),
+    setQuality: (q) => applyGraphicsQuality(q, false),
     startMission: (stage = 1) => startGame(stage),
     setupActionShot: (preset = 'swing') => {
       if (state.appState !== 'playing') startGame(1);
@@ -548,24 +631,24 @@ function installDebugHook() {
       const P = state.player;
       if (preset === 'swing') {
         clearCombatEntities(state, scene);
-        const boss = spawnTitan('armored', 0, -24, state, deps);
-        boss.yaw = 0.25;
-        spawnTitan('abnormal', -24, -14, state, deps);
-        spawnTitan('normal', 26, -28, state, deps);
-        P.x = 10; P.y = 18; P.z = 8;
-        P.vx = -24; P.vy = 4; P.vz = -36;
+        const boss = spawnTitan('armored', 0, -48, state, deps, { sc: 3.85, hp: 8200, armorHp: 1650, isBoss: true });
+        boss.yaw = 0.22;
+        spawnTitan('abnormal', -32, -18, state, deps);
+        spawnTitan('normal', 32, -28, state, deps);
+        P.x = 12; P.y = 32; P.z = 6;
+        P.vx = -22; P.vy = 6; P.vz = -36;
         P.onGround = false;
-        state.camYaw = 0.30;
-        state.camPitch = 0.06;
+        state.camYaw = 0.24;
+        state.camPitch = -0.14;
         state.camRoll = -0.10;
-        P.wireL.active = true; P.wireL.x = -14; P.wireL.y = 26; P.wireL.z = -14; P.wireL.titan = null; P.wireL.fireTime = state.elapsedTime;
-        P.wireR.active = true; P.wireR.x = boss.x; P.wireR.y = 16; P.wireR.z = boss.z; P.wireR.titan = boss; P.wireR.fireTime = state.elapsedTime;
+        P.wireL.active = true; P.wireL.x = -16; P.wireL.y = 34; P.wireL.z = -16; P.wireL.titan = null; P.wireL.fireTime = state.elapsedTime;
+        P.wireR.active = true; P.wireR.x = boss.x; P.wireR.y = 40; P.wireR.z = boss.z; P.wireR.titan = boss; P.wireR.fireTime = state.elapsedTime;
         state.lockState = { active: true, titan: boss, partKey: 'nape' };
         if (vfx) {
           vfx.spawnGasTrail(new THREE.Vector3(P.x, P.y + 0.8, P.z), new THREE.Vector3(2, 0, 5));
-          vfx.spawnAnchorSpark(new THREE.Vector3(-14, 26, -14));
-          vfx.spawnAnchorSpark(new THREE.Vector3(boss.x, 16, boss.z));
-          vfx.spawnTitanSteam(new THREE.Vector3(boss.x, 13, boss.z), 1.7);
+          vfx.spawnAnchorSpark(new THREE.Vector3(-16, 34, -16));
+          vfx.spawnAnchorSpark(new THREE.Vector3(boss.x, 40, boss.z));
+          vfx.spawnTitanSteam(new THREE.Vector3(boss.x, 28, boss.z), 3.2);
         }
       } else if (preset === 'cleave') {
         clearCombatEntities(state, scene);
@@ -586,6 +669,39 @@ function installDebugHook() {
           vfx.spawnTitanSteam(new THREE.Vector3(0, 15.5, -18), 2.1);
         }
         hud.spawnOno('ズバッ!!', 'red', 72, 28);
+      } else if (preset === 'grab') {
+        clearCombatEntities(state, scene);
+        const boss = spawnTitan('armored', 0, -34, state, deps, { sc: 3.85, hp: 8200, armorHp: 1650, isBoss: true });
+        boss.yaw = 0;
+        boss.state = 'devour';
+        boss.stateTimer = 3.0;
+        P.hazard = { type: 'grabbed', titan: boss, timer: 2.2, maxTimer: 3.0, struggle: 42 };
+        state.camYaw = 0.28;
+        state.camPitch = -0.18;
+        if (state.allies[1]) {
+          state.allies[1].downed = true;
+          state.allies[1].hp = 0;
+          state.allies[1].x = 12;
+          state.allies[1].y = 0.28;
+          state.allies[1].z = -6;
+          state.allies[1].statusLabel = '戦闘不能(要蘇生)';
+        }
+      } else if (preset === 'revive') {
+        clearCombatEntities(state, scene);
+        const boss = spawnTitan('armored', 0, -54, state, deps, { sc: 3.85, hp: 3600, armorHp: 1100, isBoss: true });
+        boss.enraged = true;
+        boss.phase = 2;
+        P.x = 6; P.y = 0; P.z = 8;
+        P.vx = 0; P.vy = 0; P.vz = 0; P.onGround = true;
+        state.camYaw = 0.08; state.camPitch = 0.04;
+        if (state.allies[0]) {
+          state.allies[0].downed = true;
+          state.allies[0].hp = 0;
+          state.allies[0].x = 4;
+          state.allies[0].y = 0.28;
+          state.allies[0].z = 3;
+          state.allies[0].reviveProgress = 64;
+        }
       } else if (preset === 'boss_close') {
         clearCombatEntities(state, scene);
         const boss = spawnTitan('armored', 0, -14, state, deps);
@@ -627,17 +743,20 @@ function initApp() {
       powerPreference: 'high-performance',
     });
     renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    const initDprMax = graphicsQuality === 'high' ? 1.2 : graphicsQuality === 'medium' ? 1.0 : 0.85;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, initDprMax));
+    renderer.shadowMap.enabled = graphicsQuality !== 'low';
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = graphicsQuality !== 'low';
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 1.06;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     texLib = createTextureLibrary();
     world = buildWalledCity(scene, renderer, texLib, shaders, state);
     const cinematicPass = shaders.createCinematicShaderPass();
-    postFX = createPostProcessing(renderer, scene, camera, cinematicPass);
+    postFX = createPostProcessing(renderer, scene, camera, cinematicPass, graphicsQuality);
 
     scout = createScoutModel(scene, texLib);
     scout.root.visible = false;
@@ -649,6 +768,7 @@ function initApp() {
     screens.updateTitleBest(state);
     hud.syncBgmButtons(AudioFX.bgmOn);
     hud.syncWeaponDock(state);
+    applyGraphicsQuality(graphicsQuality, false);
 
     spawnTitleShowcaseTitans();
     bindInputs();
@@ -656,7 +776,7 @@ function initApp() {
 
     const params = new URLSearchParams(window.location.search);
     const shotPreset = params.get('shot');
-    if (shotPreset && ['swing', 'cleave', 'boss_close'].includes(shotPreset)) {
+    if (shotPreset && ['swing', 'cleave', 'boss_close', 'grab', 'revive'].includes(shotPreset)) {
       setTimeout(() => {
         window.__AERO_DEBUG__.setupActionShot(shotPreset);
       }, 250);

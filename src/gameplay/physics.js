@@ -460,6 +460,9 @@ function bindWire(wire, pt, titan, partKey, hipPos, elapsedTime) {
  * Fires left ('L'), right ('R'), or dual ('BOTH') ODM grapple wires.
  */
 export function fireWire(side, state, camera, audio, vfx) {
+  if (state.player?.hazard?.type === 'grabbed' || state.player?.hazard?.type === 'wire_grabbed') {
+    return false;
+  }
   const hit = findHookTarget(state, camera);
   if (!hit) return false;
 
@@ -645,6 +648,54 @@ export function updatePlayerPhysics(dt, rawDt, state, camera, audio, vfx) {
   P.dodgeCd = Math.max(0, P.dodgeCd - stepDt);
   P.spiralCd = Math.max(0, P.spiralCd - stepDt);
   P.flashCd = Math.max(0, P.flashCd - stepDt);
+
+  // Track how long player stays wired directly onto a Titan (enables Titan wire-snatch counter!)
+  const hookedTitan = (P.wireL.active && P.wireL.titan) || (P.wireR.active && P.wireR.titan);
+  if (hookedTitan && hookedTitan.alive && !P.hazard?.type) {
+    P.wireOnTitanTime = (P.wireOnTitanTime || 0) + stepDt;
+  } else {
+    P.wireOnTitanTime = 0;
+  }
+
+  // Suspend normal flight while held in a Titan's fist (`grabbed`) or being yanked by wire (`wire_grabbed`)
+  if (P.hazard && P.hazard.type === 'grabbed') {
+    P.wireL.active = false;
+    P.wireR.active = false;
+    P.vx = 0;
+    P.vy = 0;
+    P.vz = 0;
+    P.onGround = false;
+    return;
+  }
+  if (P.hazard && P.hazard.type === 'wire_grabbed' && P.hazard.titan && P.hazard.titan.alive) {
+    const gt = P.hazard.titan;
+    const sc = gt.sc || 1.0;
+    const fx = Math.sin(gt.yaw);
+    const fz = Math.cos(gt.yaw);
+    const fistX = gt.x + fx * 2.2 * sc + Math.cos(gt.yaw) * 1.4 * sc;
+    const fistY = (gt.y || 0) + 11.2 * sc;
+    const fistZ = gt.z + fz * 2.2 * sc - Math.sin(gt.yaw) * 1.4 * sc;
+    // Keep visual wire clamped tightly to the Titan's grabbing fist
+    P.wireR.active = true;
+    P.wireR.x = fistX;
+    P.wireR.y = fistY;
+    P.wireR.z = fistZ;
+    P.wireR.titan = gt;
+    // Violently yank player toward fist before ground slam!
+    const dx = fistX - P.x;
+    const dy = fistY - P.y;
+    const dz = fistZ - P.z;
+    const d = Math.hypot(dx, dy, dz) || 1;
+    const yankSpd = Math.min(34, d * 2.8);
+    P.vx = (dx / d) * yankSpd;
+    P.vy = (dy / d) * yankSpd;
+    P.vz = (dz / d) * yankSpd;
+    P.x += P.vx * stepDt;
+    P.y = Math.max(1.2, P.y + P.vy * stepDt);
+    P.z += P.vz * stepDt;
+    P.onGround = false;
+    return;
+  }
 
   // Sync moving titan anchors (and auto-release if titan died)
   const wires = [P.wireL, P.wireR];
@@ -898,9 +949,18 @@ export function updatePlayerPhysics(dt, rawDt, state, camera, audio, vfx) {
     P.z += P.vz * subDt;
     P.onGround = false;
 
-    // Ground plane
+    // Ground plane (+ heavy slam crater impact when swatted/slammed by a Colossus!)
     if (P.y <= 0) {
       P.y = 0;
+      if (P.hazard && P.hazard.type === 'slammed' && P.vy < -14) {
+        P.hazard.type = null;
+        P.hazard.timer = 0;
+        state.screenShake = Math.max(state.screenShake, 0.92);
+        audio?.titanStomp?.();
+        vfx?.spawnStompDust?.(new THREE.Vector3(P.x, 0.25, P.z), 1.45);
+        P.vx *= 0.35;
+        P.vz *= 0.35;
+      }
       if (P.vy < 0) P.vy = 0;
       P.onGround = true;
     }

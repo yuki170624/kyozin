@@ -304,10 +304,7 @@ function findSafeTitanSpawn(x, z, radius, buildings) {
   return { x: sx, z: sz };
 }
 
-export function spawnTitan(kind, x, z, state, deps = {}) {
-  const stage = Math.max(1, state.selectedStage || 1);
-  const stageMul = 1 + (stage - 1) * 0.24;
-
+export function spawnTitan(kind, x, z, state, deps = {}, opts = null) {
   let sc = 1.05;
   let maxHp = 230;
   let speed = 6.2;
@@ -317,26 +314,26 @@ export function spawnTitan(kind, x, z, state, deps = {}) {
   let isBoss = false;
 
   if (kind === 'abnormal') {
-    sc = 0.94 + Math.random() * 0.12;
-    maxHp = 195;
+    sc = 0.96 + Math.random() * 0.12;
+    maxHp = 220;
     speed = 11.4;
     turnRate = 1.12;
     atkDmg = 22;
     name = '奇行種 // ABNORMAL';
   } else if (kind === 'thrower') {
-    sc = 1.18 + Math.random() * 0.08;
-    maxHp = 310;
+    sc = 1.25 + Math.random() * 0.08;
+    maxHp = 360;
     speed = 4.9;
     turnRate = 0.78;
-    atkDmg = 26;
-    name = '投石巨像 // BEAST THROWER';
+    atkDmg = 28;
+    name = '獣の巨像 // BEAST COLOSSUS';
   } else if (kind === 'armored') {
-    sc = 1.36;
-    maxHp = 680;
-    speed = 8.0;
-    turnRate = 0.68;
-    atkDmg = 34;
-    name = '鎧の巨像 // ARMORED TITAN';
+    sc = 3.85;
+    maxHp = 8200;
+    speed = 7.4;
+    turnRate = 0.62;
+    atkDmg = 42;
+    name = '超大型巨人 // COLOSSAL TITAN';
     isBoss = true;
   } else {
     sc = 1.0 + Math.random() * 0.14;
@@ -347,11 +344,19 @@ export function spawnTitan(kind, x, z, state, deps = {}) {
     name = '15m級 巨人';
   }
 
-  maxHp = Math.round(maxHp * stageMul);
-  atkDmg = Math.round(atkDmg * (1 + (stage - 1) * 0.14));
+  if (opts) {
+    if (typeof opts.sc === 'number') sc = opts.sc;
+    if (typeof opts.hp === 'number') maxHp = opts.hp;
+    if (typeof opts.atkDmg === 'number') atkDmg = opts.atkDmg;
+    if (typeof opts.speed === 'number') speed = opts.speed;
+    if (typeof opts.turnRate === 'number') turnRate = opts.turnRate;
+    if (typeof opts.name === 'string') name = opts.name;
+    if (opts.isBoss !== undefined) isBoss = Boolean(opts.isBoss);
+  }
 
-  const radius = 2.4 * sc;
-  const safePos = findSafeTitanSpawn(x, z, radius + 1.0, state.buildings || []);
+  // Keep building-avoidance radius compact enough for a 60m Colossal Titan to stride down grand boulevards cleanly
+  const radius = Math.min(7.0, 2.2 * sc);
+  const safePos = findSafeTitanSpawn(x, z, radius + 0.8, state.buildings || []);
 
   const rig = createTitanRig(kind, sc, deps.texLib, deps.shaders);
   if (rig && rig.root && deps.scene) {
@@ -359,9 +364,13 @@ export function spawnTitan(kind, x, z, state, deps = {}) {
     deps.scene.add(rig.root);
   }
 
-  const legHp = Math.round(maxHp * 0.34);
-  const armHp = Math.round(maxHp * 0.30);
-  const armorMaxHp = isBoss ? Math.round(230 * stageMul) : 0;
+  const legHp = Math.round(maxHp * (isBoss ? 0.24 : 0.34));
+  const armHp = Math.round(maxHp * (isBoss ? 0.22 : 0.30));
+  const armorMaxHp = opts && typeof opts.armorHp === 'number'
+    ? opts.armorHp
+    : kind === 'armored'
+    ? 580
+    : 0;
 
   const titan = {
     id: `${kind}_${Date.now()}_${Math.floor(Math.random() * 9999)}`,
@@ -381,30 +390,36 @@ export function spawnTitan(kind, x, z, state, deps = {}) {
     hp: maxHp,
     maxHp,
     armorHp: armorMaxHp,
-    armored: isBoss,
+    maxArmorHp: armorMaxHp,
+    armored: armorMaxHp > 0,
+    phase: 1,
+    enraged: false,
     speed,
     turnRate,
     atkDmg,
-    atkRange: 7.5 * sc,
+    atkRange: Math.min(25, 6.8 * sc),
     stride: Math.random() * Math.PI * 2,
     lastStepSign: 1,
     steamTimer: Math.random() * 1.2,
-    state: 'patrol', // 'patrol' | 'chase' | 'windup' | 'attack' | 'recover' | 'throw_windup' | 'kneel' | 'stunned' | 'dying'
+    state: 'patrol',
     stateTimer: 0,
     kneelTimer: 0,
-    attackCd: 1.4 + Math.random() * 1.2,
-    throwCd: 3.8 + Math.random() * 2.0,
+    attackCd: 1.2 + Math.random() * 1.0,
+    throwCd: 3.4 + Math.random() * 1.6,
+    grabCd: 5.0 + Math.random() * 3.0,
+    wireGrabCd: 3.2 + Math.random() * 2.5,
+    partRegenTimer: 0,
     attackType: 'swipe',
     attackHitDone: false,
-    seenPlayer: false,
-    lostTimer: 0,
+    seenPlayer: isBoss,
+    lostTimer: isBoss ? 12.0 : 0,
     patrolAngle: Math.random() * Math.PI * 2,
     patrolTimer: 3 + Math.random() * 4,
     dissolve: 0,
     parts: {
       legs: { hp: legHp, maxHp: legHp, broken: false },
       arms: { hp: armHp, maxHp: armHp, broken: false },
-      ...(isBoss
+      ...(armorMaxHp > 0
         ? { armor: { hp: armorMaxHp, maxHp: armorMaxHp, broken: false } }
         : {}),
     },
@@ -423,7 +438,7 @@ export function spawnTitan(kind, x, z, state, deps = {}) {
 
   if (isBoss && state.appState === 'playing') {
     if (deps.audio) deps.audio.bossActive = true;
-    deps.ui?.updateBossHUD?.(titan);
+    deps.ui?.updateBossHUD?.(state.titans);
   }
 
   return titan;
@@ -435,46 +450,37 @@ export function spawnWave(waveNum, state, deps = {}) {
 
   const stageIdx = Math.max(0, Math.min(STAGE_DEFS.length - 1, (state.selectedStage || 1) - 1));
   const stageDef = STAGE_DEFS[stageIdx];
-  const waveTitle = stageDef.waves[waveNum - 1] || `WAVE ${waveNum}`;
-  const extra = Math.max(0, (state.selectedStage || 1) - 1);
 
-  deps.ui?.showBanner?.(`WAVE ${waveNum} / 3 — ${waveTitle}`, stageDef.name, 2500);
-  deps.ui?.addKillfeed?.(`⚔ WAVE ${waveNum}: ${waveTitle} 開始!`);
-
-  // Spawn ring positions around the plaza/avenues
-  const ringSpawn = (kind, angle, dist) => {
-    const sx = Math.sin(angle) * dist;
-    const sz = -18 + Math.cos(angle) * dist;
-    return spawnTitan(kind, sx, sz, state, deps);
-  };
-
-  if (waveNum === 1) {
-    ringSpawn('normal', -0.75, 58);
-    ringSpawn('normal', 0.65, 62);
-    ringSpawn('normal', 2.4, 70);
-    ringSpawn('abnormal', 0.05, 82);
-    if (extra >= 2) ringSpawn('abnormal', -2.2, 74);
-  } else if (waveNum === 2) {
-    ringSpawn('abnormal', -0.95, 60);
-    ringSpawn('abnormal', 0.95, 64);
-    ringSpawn('thrower', -0.25, 88);
-    ringSpawn('normal', 2.2, 68);
-    if (extra >= 1) ringSpawn('thrower', 0.45, 92);
-    if (extra >= 3) ringSpawn('abnormal', -2.3, 76);
-  } else {
-    // Wave 3: Armored Colossus Boss + Escorts!
-    const boss = spawnTitan('armored', 0, -48, state, deps);
-    boss.seenPlayer = true;
-    boss.lostTimer = 8.0;
-    ringSpawn('abnormal', -1.1, 66);
-    ringSpawn('thrower', 1.15, 78);
-    if (extra >= 2) ringSpawn('normal', 2.8, 72);
-
-    playSound(deps.audio, 'titanRoar', 'roar');
-    deps.ui?.showCutIn?.('WARNING // 鎧の巨像 出現!!', '雷槍[2] または 脚部破壊で装甲を砕け!', 2200);
-    deps.ui?.spawnOno?.('ゴゴゴゴ!!', 'red', 50, 28);
-    state.screenShake = Math.max(state.screenShake, 0.75);
+  const bosses = stageDef.bosses || [];
+  for (let i = 0; i < bosses.length; i++) {
+    const b = bosses[i];
+    spawnTitan(b.kind, b.x, b.z, state, deps, {
+      sc: b.sc,
+      hp: b.hp,
+      armorHp: b.armorHp,
+      atkDmg: b.atkDmg,
+      speed: b.speed,
+      turnRate: b.turnRate,
+      name: b.name,
+      isBoss: true,
+    });
   }
+
+  const escorts = stageDef.escorts || [];
+  for (let i = 0; i < escorts.length; i++) {
+    const e = escorts[i];
+    spawnTitan(e.kind, e.x, e.z, state, deps, {
+      isBoss: false,
+      hp: e.hp,
+      atkDmg: e.atkDmg,
+    });
+  }
+
+  playSound(deps.audio, 'titanRoar', 'roar');
+  deps.ui?.updateBossHUD?.(state.titans);
+  deps.ui?.showCutIn?.(`${stageDef.code} // ${stageDef.name}`, stageDef.sub, 2200);
+  deps.ui?.addKillfeed?.(`⚔ 調査兵団4名で出撃！${stageDef.name} 開始！`);
+  state.screenShake = Math.max(state.screenShake, 0.65);
 }
 
 export function clearCombatEntities(state, scene) {
@@ -505,6 +511,13 @@ export function clearCombatEntities(state, scene) {
   state.lockState = { active: false, titan: null, partKey: 'nape' };
   state.sweetSpot = { visible: false, inSweet: false, dist: 999, ratio: 1, behind: false };
   state.nearDanger = false;
+  state.dangerText = '';
+  if (state.player?.hazard) {
+    state.player.hazard.type = null;
+    state.player.hazard.titan = null;
+    state.player.hazard.timer = 0;
+    state.player.hazard.struggle = 0;
+  }
 }
 
 // ============================================================================
@@ -523,16 +536,29 @@ function killTitan(t, hitPos, state, deps) {
   if (P.wireL.titan === t) { P.wireL.active = false; P.wireL.titan = null; P.wireL.partKey = null; }
   if (P.wireR.titan === t) { P.wireR.active = false; P.wireR.titan = null; P.wireR.partKey = null; }
 
+  // Release player hazard cleanly if this titan was holding or yanking the player
+  if (state.player?.hazard?.titan === t) {
+    state.player.hazard.type = null;
+    state.player.hazard.titan = null;
+    state.player.hazard.timer = 0;
+    state.player.hazard.struggle = 0;
+  }
+
   // Clear lock-on if locked to this titan
   if (state.lockState.titan === t) {
     state.lockState.active = false;
     state.lockState.titan = null;
   }
 
-  // Boss HUD update
+  // Boss HUD update (keep active if another boss remains in Twin Colossi Raid!)
   if (t.isBoss) {
-    deps.ui?.hideBossHUD?.();
-    if (deps.audio) deps.audio.bossActive = false;
+    const anyBossLeft = state.titans.some((other) => other.alive && other.isBoss);
+    if (anyBossLeft) {
+      deps.ui?.updateBossHUD?.(state.titans);
+    } else {
+      deps.ui?.hideBossHUD?.();
+      if (deps.audio) deps.audio.bossActive = false;
+    }
   }
 
   const deathPos = hitPos ? hitPos.clone() : getPartWorldPos(t, 'nape');
@@ -881,6 +907,10 @@ function strikeTitanPart(t, partKey, hitPos, state, deps, options = {}) {
 
 export function performAttack(state, camera, deps = {}) {
   const P = state.player;
+  // Left-Click mashes struggle to escape Titan Grab or Wire Snatch!
+  if (P.hazard?.type === 'grabbed' || P.hazard?.type === 'wire_grabbed') {
+    return handleStruggleInput(state, deps);
+  }
   if (P.slashCd > 0) return false;
 
   // Thunder Spear Launcher (Weapon 1)
@@ -1072,8 +1102,73 @@ export function triggerUltimate(state, deps = {}) {
   return true;
 }
 
+export function handleStruggleInput(state, deps = {}) {
+  const P = state.player;
+  const hz = P?.hazard;
+  if (!hz || (hz.type !== 'grabbed' && hz.type !== 'wire_grabbed')) return false;
+
+  const gain = hz.type === 'wire_grabbed' ? 38 : 22;
+  hz.struggle = Math.min(100, (hz.struggle || 0) + gain);
+  playSound(deps.audio, 'slash', 'wireAnchor');
+  deps.vfx?.spawnHitSparks?.(new THREE.Vector3(P.x, P.y + 1.0, P.z), 0xf7c948, 10);
+  state.screenShake = Math.max(state.screenShake, 0.25);
+
+  if (hz.struggle >= 100) {
+    const t = hz.titan;
+    const wasGrab = hz.type === 'grabbed';
+    hz.type = null;
+    hz.titan = null;
+    hz.timer = 0;
+    hz.struggle = 0;
+    P.wireL.active = false;
+    P.wireR.active = false;
+    P.invuln = 1.4;
+
+    if (t && t.alive) {
+      const dx = P.x - t.x;
+      const dz = P.z - t.z;
+      const d = Math.hypot(dx, dz) || 1;
+      P.vx = (dx / d) * 24;
+      P.vy = 14;
+      P.vz = (dz / d) * 24;
+      if (wasGrab) {
+        t.state = 'stunned';
+        t.stateTimer = 2.2;
+        t.grabCd = 10.0;
+      } else {
+        t.state = 'recover';
+        t.stateTimer = 1.1;
+        t.wireGrabCd = 8.0;
+      }
+      deps.vfx?.spawnSlashArc?.(
+        new THREE.Vector3(P.x, P.y + 0.8, P.z),
+        new THREE.Vector3(dx / d, 0.2, dz / d),
+        0x2ad4ff,
+        4.2,
+        'cross'
+      );
+    }
+    playSound(deps.audio, 'justEvade', 'slash');
+    deps.ui?.showBanner?.(
+      wasGrab ? '捕食脱出成功!!' : 'ワイヤー切断成功!!',
+      wasGrab ? '巨人の指を斬り裂いて脱出した！' : '叩き落としを回避した！',
+      1300
+    );
+    deps.ui?.spawnOno?.(wasGrab ? '脱出!!' : '切断!!', 'cyan', 50, 32);
+    return true;
+  }
+  return true;
+}
+
 export function triggerEvade(state, camera, deps = {}) {
   const P = state.player;
+  if (P.hazard?.type === 'wire_grabbed') {
+    P.hazard.struggle = 100;
+    return handleStruggleInput(state, deps);
+  }
+  if (P.hazard?.type === 'grabbed') {
+    return handleStruggleInput(state, deps);
+  }
   if (P.dodgeCd > 0) return false;
 
   P.dodgeCd = 1.35;
@@ -1225,6 +1320,7 @@ export function damagePlayer(amt, state, deps = {}) {
   deps.ui?.spawnOno?.('ドォン!!', 'red', 48, 56);
 
   if (P.hp <= 0) {
+    state.defeatReason = state.defeatReason || 'slain';
     deps.onMissionEnd?.(false);
   }
   return true;
@@ -1233,7 +1329,7 @@ export function damagePlayer(amt, state, deps = {}) {
 // ============================================================================
 // Main Combat Simulation Loop
 // ============================================================================
-function spawnBoulder(t, P, state, deps) {
+function spawnBoulder(t, P, state, deps, spreadYaw = 0, spreadPitch = 0) {
   ensureProjectileAssets();
   const mesh = new THREE.Mesh(sharedBoulderGeo, sharedBoulderMat);
   const sc = t.sc || 1.0;
@@ -1244,16 +1340,24 @@ function spawnBoulder(t, P, state, deps) {
   mesh.castShadow = true;
   deps.scene?.add(mesh);
 
-  // Lead player slightly for exciting dodgeable boulder arcs
   const dist = Math.hypot(P.x - handPos.x, P.z - handPos.z);
-  const travelTime = THREE.MathUtils.clamp(dist / 46, 0.4, 2.2);
+  const travelTime = THREE.MathUtils.clamp(dist / 48, 0.38, 2.0);
   const targetX = P.x + P.vx * travelTime * 0.45;
   const targetY = P.y + 1.4 + P.vy * travelTime * 0.25;
   const targetZ = P.z + P.vz * travelTime * 0.45;
 
-  const vx = (targetX - handPos.x) / travelTime;
-  const vz = (targetZ - handPos.z) / travelTime;
-  const vy = (targetY - handPos.y + 0.5 * 14.5 * travelTime * travelTime) / travelTime;
+  let vx = (targetX - handPos.x) / travelTime;
+  let vz = (targetZ - handPos.z) / travelTime;
+  let vy = (targetY - handPos.y + 0.5 * 14.5 * travelTime * travelTime) / travelTime + spreadPitch;
+
+  if (spreadYaw !== 0) {
+    const cs = Math.cos(spreadYaw);
+    const sn = Math.sin(spreadYaw);
+    const nvx = vx * cs - vz * sn;
+    const nvz = vx * sn + vz * cs;
+    vx = nvx;
+    vz = nvz;
+  }
 
   state.boulders.push({
     mesh,
@@ -1278,6 +1382,11 @@ export function updateCombatEntities(dt, rawDt, state, camera, deps = {}) {
   const realDt = Math.min(0.05, Math.max(0.0001, rawDt));
 
   state.nearDanger = false;
+  state.dangerText = '';
+  if (P.hazard?.type === 'slammed') {
+    P.hazard.timer -= realDt;
+    if (P.hazard.timer <= 0) P.hazard.type = null;
+  }
 
   // 1. Spiral Slash Continuous Hit Detection
   if (P.spiralTimer > 0) {
@@ -1397,12 +1506,149 @@ export function updateCombatEntities(dt, rawDt, state, camera, deps = {}) {
 
     t.attackCd = Math.max(0, t.attackCd - simDt);
     t.throwCd = Math.max(0, t.throwCd - simDt);
+    t.grabCd = Math.max(0, (t.grabCd || 0) - simDt);
+    t.wireGrabCd = Math.max(0, (t.wireGrabCd || 0) - simDt);
+
+    // MMO Boss Phase 2 Enrage at 50% HP!
+    if (t.isBoss && !t.enraged && t.hp <= t.maxHp * 0.5) {
+      t.enraged = true;
+      t.phase = 2;
+      t.speed *= 1.24;
+      t.turnRate *= 1.24;
+      t.atkDmg = Math.round(t.atkDmg * 1.25);
+      // Armored Colossus hardens a fresh Phase 2 armor shell!
+      if (t.kind === 'armored' && t.maxArmorHp > 0) {
+        t.armorHp = Math.round(t.maxArmorHp * 0.65);
+        t.armored = true;
+        if (t.parts.armor) {
+          t.parts.armor.hp = t.armorHp;
+          t.parts.armor.broken = false;
+        }
+        t.rig?.restorePartVisual?.('armor');
+      }
+      playSound(deps.audio, 'titanRoar', 'roar');
+      deps.vfx?.spawnTitanSteam?.(new THREE.Vector3(t.x, 10 * t.sc, t.z), t.sc * 2.5);
+      deps.ui?.showCutIn?.(`PHASE 2 // ${t.name.split('//')[0].trim()} 狂乱覚醒!!`, '攻撃激化・捕食＆ワイヤー叩き落とし警戒!!', 2200);
+      deps.ui?.addKillfeed?.(`🔥 ${t.name.split('//')[0].trim()} が狂乱状態に移行!!`);
+      state.screenShake = Math.max(state.screenShake, 0.85);
+    }
+
+    // MMO Boss Part Regeneration (regenerates broken arms/legs after 22s!)
+    if (t.isBoss && (t.parts.arms?.broken || t.parts.legs?.broken) && t.state !== 'kneel') {
+      t.partRegenTimer = (t.partRegenTimer || 0) + simDt;
+      if (t.partRegenTimer >= 22.0) {
+        t.partRegenTimer = 0;
+        if (t.parts.arms?.broken) {
+          t.parts.arms.broken = false;
+          t.parts.arms.hp = t.parts.arms.maxHp;
+          t.rig?.restorePartVisual?.('arms');
+        }
+        if (t.parts.legs?.broken) {
+          t.parts.legs.broken = false;
+          t.parts.legs.hp = t.parts.legs.maxHp;
+          t.rig?.restorePartVisual?.('legs');
+        }
+        deps.vfx?.spawnTitanSteam?.(new THREE.Vector3(t.x, 7 * t.sc, t.z), t.sc * 2.0);
+        deps.ui?.addKillfeed?.(`♨ ${t.name.split('//')[0].trim()} の破壊部位が蒸気と共に再生した！`);
+      }
+    }
+
+    // Titan Counter-Attack: Snatch Player's ODM Wire if hooked onto Titan too long!
+    const playerHookedThis = (P.wireL.active && P.wireL.titan === t) || (P.wireR.active && P.wireR.titan === t);
+    if (
+      playerHookedThis &&
+      !t.parts.arms?.broken &&
+      !P.hazard?.type &&
+      t.wireGrabCd <= 0 &&
+      P.wireOnTitanTime > (t.enraged ? 0.55 : 0.82) &&
+      (t.state === 'chase' || t.state === 'recover' || t.state === 'patrol')
+    ) {
+      t.state = 'wire_grab';
+      t.stateTimer = 1.35;
+      t.wireGrabCd = t.enraged ? 6.5 : 9.5;
+      P.hazard = {
+        type: 'wire_grabbed',
+        titan: t,
+        timer: 1.25,
+        maxTimer: 1.25,
+        struggle: 0,
+      };
+      state.dangerText = '⚠ ワイヤーを掴まれた!! [SHIFT / SPACE連打] で切断!';
+      playSound(deps.audio, 'titanRoar', 'wireAnchor');
+      deps.ui?.showBanner?.('ワイヤーを掴まれた!!', '[SHIFT] または [SPACE / クリック連打] で切断しろ!', 1200);
+      deps.ui?.spawnOno?.('ワイヤー掴み!!', 'red', 50, 28);
+    }
 
     let moveSpeed = 0;
     let desiredYaw = t.yaw;
 
     // State machine
-    if (t.state === 'kneel' || t.state === 'stunned') {
+    if (t.state === 'devour') {
+      // Holding Player inside clenched fist and lifting directly into gaping voxel jaws!
+      const hz = P.hazard;
+      if (!hz || hz.type !== 'grabbed' || hz.titan !== t) {
+        t.state = 'recover';
+        t.stateTimer = 1.1;
+      } else {
+        hz.timer -= realDt;
+        const pLift = THREE.MathUtils.clamp(1.0 - hz.timer / Math.max(0.1, hz.maxTimer), 0, 1);
+        const fx = Math.sin(t.yaw);
+        const fz = Math.cos(t.yaw);
+        const handX = t.x + fx * (2.6 - pLift * 1.45) * t.sc + Math.cos(t.yaw) * (1.2 - pLift * 1.1) * t.sc;
+        const handY = (t.y || 0) + (8.4 + pLift * 3.1) * t.sc;
+        const handZ = t.z + fz * (2.6 - pLift * 1.45) * t.sc - Math.sin(t.yaw) * (1.2 - pLift * 1.1) * t.sc;
+        P.x = handX;
+        P.y = handY;
+        P.z = handZ;
+        state.nearDanger = true;
+        state.dangerText = '⚠ 捕食される!! [SPACE / 左クリック 連打] で脱出!';
+        state.screenShake = Math.max(state.screenShake, 0.28 + pLift * 0.35);
+
+        if (hz.timer <= 0) {
+          // CRUNCH! Player devoured by Titan!
+          hz.type = null;
+          hz.titan = null;
+          state.defeatReason = 'devoured';
+          P.hp = 0;
+          state.damageFlash = 1.0;
+          state.screenShake = 1.4;
+          playSound(deps.audio, 'titanRoar', 'titanStomp');
+          deps.ui?.flashOverlay?.('fx-damage', 750, 0.96);
+          deps.vfx?.spawnHitSparks?.(new THREE.Vector3(P.x, P.y, P.z), 0xd9142b, 38);
+          deps.ui?.showCutIn?.('DEVOURED // 巨人に捕食された...', '仲間と共に再挑戦せよ', 2400);
+          deps.onMissionEnd?.(false);
+        }
+      }
+    } else if (t.state === 'wire_grab') {
+      const hz = P.hazard;
+      desiredYaw = Math.atan2(dxP, dzP);
+      if (!hz || hz.type !== 'wire_grabbed' || hz.titan !== t) {
+        t.state = 'recover';
+        t.stateTimer = 0.8;
+      } else {
+        hz.timer -= realDt;
+        state.nearDanger = true;
+        state.dangerText = '⚠ ワイヤーを掴まれた!! [SHIFT / SPACE連打] で切断!';
+        if (hz.timer <= 0) {
+          // SLAM PLAYER VIOLENTLY INTO THE COBBLESTONE STREET!
+          hz.type = 'slammed';
+          hz.titan = null;
+          hz.timer = 0.7;
+          hz.struggle = 0;
+          P.wireL.active = false;
+          P.wireR.active = false;
+          const inv = 1 / (distXZ || 1);
+          P.vx = dxP * inv * 24;
+          P.vy = -48;
+          P.vz = dzP * inv * 24;
+          damagePlayer(t.atkDmg * 1.42, state, deps);
+          deps.ui?.showBanner?.('地面に叩き落とされた!!', 'ワイヤーを掴まれたら即座に [SHIFT] で切断しろ!', 1500);
+          deps.ui?.spawnOno?.('叩き落とし!!', 'red', 50, 34);
+          t.state = 'recover';
+          t.stateTimer = 1.0;
+        }
+      }
+    } else if (t.state === 'kneel' || t.state === 'stunned') {
       t.stateTimer -= simDt;
       if (t.state === 'kneel') t.kneelTimer = Math.max(0, t.stateTimer);
       if (t.stateTimer <= 0) {
@@ -1412,55 +1658,123 @@ export function updateCombatEntities(dt, rawDt, state, camera, deps = {}) {
     } else if (t.state === 'windup') {
       t.stateTimer -= simDt;
       desiredYaw = Math.atan2(dxP, dzP);
-      // Danger warning for Just Evade!
-      if (distXZ < t.atkRange * 1.85 && P.y < 14 * t.sc) {
+      const warnY = t.attackType === 'air_swat' ? 16.5 * t.sc : 14.5 * t.sc;
+      if (distXZ < t.atkRange * 1.95 && P.y < warnY) {
         state.nearDanger = true;
+        state.dangerText =
+          t.attackType === 'grab'
+            ? '⚠ 捕食掴み攻撃!! [SHIFT] ジャスト回避!'
+            : t.attackType === 'air_swat'
+            ? '⚠ 空中叩き落とし!! [SHIFT] ジャスト回避!'
+            : '⚠ 危険!! [SHIFT] ジャスト回避!';
       }
       if (t.stateTimer <= 0) {
         t.state = 'attack';
-        t.stateTimer = 0.36;
+        t.stateTimer = 0.38;
         t.attackHitDone = false;
         playSound(deps.audio, 'titanStomp', 'slash');
       }
     } else if (t.state === 'attack') {
       t.stateTimer -= simDt;
-      if (distXZ < t.atkRange * 1.75 && P.y < 14 * t.sc) {
+      const warnY = t.attackType === 'air_swat' ? 16.5 * t.sc : 14.5 * t.sc;
+      if (distXZ < t.atkRange * 1.85 && P.y < warnY) {
         state.nearDanger = true;
       }
       if (!t.attackHitDone && t.stateTimer <= 0.22) {
         t.attackHitDone = true;
         const armMul = t.parts.arms?.broken ? 0.55 : 1.0;
-        const strikeRange = t.atkRange * (t.parts.arms?.broken ? 0.78 : 1.12);
-        const strikeY = t.attackType === 'stomp' ? 5.5 * t.sc : 13.5 * t.sc;
+        const strikeRange =
+          t.atkRange *
+          (t.parts.arms?.broken ? 0.78 : t.attackType === 'air_swat' ? 1.32 : 1.15);
+        const strikeY =
+          t.attackType === 'stomp'
+            ? 5.8 * t.sc
+            : t.attackType === 'air_swat'
+            ? 16.5 * t.sc
+            : 13.8 * t.sc;
 
         if (t.attackType === 'stomp') {
-          deps.vfx?.spawnStompDust?.(new THREE.Vector3(t.x, 0.2, t.z), t.sc * 1.45);
+          deps.vfx?.spawnStompDust?.(new THREE.Vector3(t.x, 0.2, t.z), t.sc * 1.55);
           playSound(deps.audio, 'titanStomp');
-          if (distXZ < 45) state.screenShake = Math.max(state.screenShake, 0.45 * (1 - distXZ / 45));
+          if (distXZ < 48) state.screenShake = Math.max(state.screenShake, 0.48 * (1 - distXZ / 48));
         }
 
-        if (distXZ <= strikeRange && P.y <= strikeY) {
-          damagePlayer(t.atkDmg * armMul, state, deps);
-          // Knockback
-          const inv = 1 / (distXZ || 1);
-          P.vx += dxP * inv * 18;
-          P.vy = Math.max(P.vy, 9);
-          P.vz += dzP * inv * 18;
+        // Also swipe & damage nearby AI Squadmates so allies can be downed & revived!
+        const allies = state.allies || [];
+        for (let ai = 0; ai < allies.length; ai++) {
+          const al = allies[ai];
+          if (al.downed) continue;
+          const aDist = Math.hypot(al.x - t.x, al.z - t.z);
+          if (aDist <= strikeRange * 1.25 && al.y <= strikeY + 4) {
+            al.takeDamage?.(t.atkDmg * 1.35 * armMul, state, deps);
+          }
+        }
+
+        if (distXZ <= strikeRange && P.y <= strikeY && P.invuln <= 0) {
+          if (t.attackType === 'grab' && !t.parts.arms?.broken && !P.hazard?.type) {
+            // CAUGHT IN TITAN'S GRASP -> DEVOUR SEQUENCE!
+            P.wireL.active = false;
+            P.wireR.active = false;
+            P.hazard = {
+              type: 'grabbed',
+              titan: t,
+              timer: 3.0,
+              maxTimer: 3.0,
+              struggle: 0,
+            };
+            t.state = 'devour';
+            t.stateTimer = 3.2;
+            t.grabCd = t.enraged ? 7.5 : 11.0;
+            playSound(deps.audio, 'titanRoar', 'titanStomp');
+            deps.ui?.flashOverlay?.('fx-damage', 350, 0.72);
+            deps.ui?.showBanner?.('巨人に捕まった!!', '[SPACE / 左クリック 連打] で指を斬って脱出せよ!!', 2200);
+            deps.ui?.spawnOno?.('捕食危機!!', 'red', 50, 26);
+          } else if (t.attackType === 'air_swat') {
+            // SWATTED OUT OF THE SKY STRAIGHT INTO THE GROUND!
+            P.wireL.active = false;
+            P.wireR.active = false;
+            P.hazard = { type: 'slammed', titan: null, timer: 0.75, maxTimer: 0.75, struggle: 0 };
+            damagePlayer(t.atkDmg * 1.22 * armMul, state, deps);
+            const inv = 1 / (distXZ || 1);
+            P.vx = dxP * inv * 24;
+            P.vy = -42;
+            P.vz = dzP * inv * 24;
+            deps.ui?.spawnOno?.('叩き落とし!!', 'red', 50, 34);
+          } else {
+            damagePlayer(t.atkDmg * armMul, state, deps);
+            const inv = 1 / (distXZ || 1);
+            P.vx += dxP * inv * 20;
+            P.vy = Math.max(P.vy, 10);
+            P.vz += dzP * inv * 20;
+          }
         }
       }
-      if (t.stateTimer <= 0) {
+      if (t.state === 'attack' && t.stateTimer <= 0) {
         t.state = 'recover';
-        t.stateTimer = 0.85;
-        t.attackCd = t.kind === 'abnormal' ? 1.5 : 2.2;
+        t.stateTimer = t.enraged ? 0.55 : 0.78;
+        const baseCd = t.kind === 'abnormal' ? 1.35 : 1.9;
+        t.attackCd = t.enraged ? baseCd * 0.72 : baseCd;
       }
     } else if (t.state === 'throw_windup') {
       t.stateTimer -= simDt;
       desiredYaw = Math.atan2(dxP, dzP);
+      if (distXZ < 120) {
+        state.nearDanger = true;
+        state.dangerText = '⚠ 投石弾幕!! [SHIFT] 回避!';
+      }
       if (t.stateTimer <= 0) {
-        spawnBoulder(t, P, state, deps);
+        // Beast Colossus Boss launches devastating 3-boulder (or 5-boulder Phase 2!) shotgun barrage!
+        if (t.isBoss) {
+          const spreads = t.enraged ? [-0.20, -0.10, 0, 0.10, 0.20] : [-0.13, 0, 0.13];
+          for (let bi = 0; bi < spreads.length; bi++) {
+            spawnBoulder(t, P, state, deps, spreads[bi], (bi % 2 === 0 ? 1.5 : -1.2));
+          }
+        } else {
+          spawnBoulder(t, P, state, deps, 0, 0);
+        }
         t.state = 'recover';
-        t.stateTimer = 0.9;
-        t.throwCd = 5.2 + Math.random() * 1.8;
+        t.stateTimer = t.enraged ? 0.65 : 0.85;
+        t.throwCd = (t.enraged ? 3.4 : 4.6) + Math.random() * 1.4;
       }
     } else if (t.state === 'recover') {
       t.stateTimer -= simDt;
@@ -1471,20 +1785,32 @@ export function updateCombatEntities(dt, rawDt, state, camera, deps = {}) {
       t.state = 'chase';
       desiredYaw = Math.atan2(dxP, dzP);
 
-      // Melee trigger
-      if (distXZ <= t.atkRange && P.y < 14 * t.sc && t.attackCd <= 0) {
+      // Melee / Mid-Air Swat / Predator Grab trigger
+      const canMidAirSwat = !t.parts.arms?.broken && P.y >= 4.2 && P.y <= 15.8 * t.sc && distXZ <= t.atkRange * 1.30;
+      const canCloseMelee = distXZ <= t.atkRange * 1.08 && P.y < 14.0 * t.sc;
+
+      if ((canMidAirSwat || canCloseMelee) && t.attackCd <= 0 && !P.hazard?.type) {
         t.state = 'windup';
-        t.attackType = P.y < 4.5 ? 'stomp' : 'swipe';
-        t.stateTimer = t.kind === 'abnormal' ? 0.72 : 0.96;
+        const rRoll = Math.random();
+        if (!t.parts.arms?.broken && t.grabCd <= 0 && distXZ <= t.atkRange * 0.98 && P.y < 12.2 * t.sc && rRoll < (t.enraged ? 0.44 : 0.34)) {
+          t.attackType = 'grab';
+          t.stateTimer = t.enraged ? 0.68 : 0.86;
+        } else if (canMidAirSwat && rRoll < 0.78) {
+          t.attackType = 'air_swat';
+          t.stateTimer = t.enraged ? 0.58 : 0.76;
+        } else {
+          t.attackType = P.y < 4.5 ? 'stomp' : 'swipe';
+          t.stateTimer = t.enraged ? 0.62 : (t.kind === 'abnormal' ? 0.70 : 0.88);
+        }
       } else if (
         t.kind === 'thrower' &&
         !t.parts.arms?.broken &&
-        distXZ > 24 &&
-        distXZ < 115 &&
+        distXZ > 22 &&
+        distXZ < 125 &&
         t.throwCd <= 0
       ) {
         t.state = 'throw_windup';
-        t.stateTimer = 1.05;
+        t.stateTimer = t.enraged ? 0.82 : 1.02;
       } else {
         const legMul = t.parts.legs?.broken ? 0.45 : 1.0;
         moveSpeed = t.speed * legMul;
@@ -1768,7 +2094,7 @@ export function updateCombatEntities(dt, rawDt, state, camera, deps = {}) {
   // 7. Populate Sweet-Spot Timing Ring Telemetry (state.sweetSpot) for HUD
   const spec = WEAPON_SPECS[P.weapon] || WEAPON_SPECS[0];
   let bestSweetT = null;
-  let bestSweetDist = 42;
+  let bestSweetDist = 64;
   let bestSweetBehind = false;
   let bestSweetReach = 8.2;
 
@@ -1812,20 +2138,16 @@ export function updateCombatEntities(dt, rawDt, state, camera, deps = {}) {
     state.sweetSpot.behind = false;
   }
 
-  // 8. Wave Progression & Mission Victory Detection
-  if (state.appState === 'playing' && aliveCount === 0) {
-    if (state.wave < 3) {
-      nextWaveTimer += realDt;
-      if (nextWaveTimer >= 2.2) {
-        nextWaveTimer = 0;
-        spawnWave(state.wave + 1, state, deps);
-      }
-    } else {
-      nextWaveTimer += realDt;
-      if (nextWaveTimer >= 1.6) {
-        nextWaveTimer = 0;
-        deps.onMissionEnd?.(true);
-      }
+  // 8. Raid Boss Victory Detection (Victory once all towering Boss Colossi are defeated!)
+  let aliveBosses = 0;
+  for (let i = 0; i < titans.length; i++) {
+    if (titans[i].alive && titans[i].isBoss) aliveBosses++;
+  }
+  if (state.appState === 'playing' && aliveBosses === 0 && titans.length > 0) {
+    nextWaveTimer += realDt;
+    if (nextWaveTimer >= 1.5) {
+      nextWaveTimer = 0;
+      deps.onMissionEnd?.(true);
     }
   } else {
     nextWaveTimer = 0;
