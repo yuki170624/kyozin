@@ -645,9 +645,12 @@ body {
 
 .title-raid-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 7px;
+  grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
+  gap: 6px;
   margin: 2px 0;
+  max-height: 186px;
+  overflow-y: auto;
+  padding-right: 3px;
 }
 
 .raid-select-btn {
@@ -974,9 +977,12 @@ body {
 
 .online-raid-row {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 7px;
   margin-bottom: 12px;
+  max-height: 146px;
+  overflow-y: auto;
+  padding-right: 3px;
 }
 
 .online-raid-chip {

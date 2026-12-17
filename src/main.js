@@ -135,13 +135,15 @@ function spawnTitleShowcaseTitans() {
   clearCombatEntities(state, scene);
   clearAllySquad(state, scene);
   const deps = getDeps();
-  // Dramatic Voxel Raid showcase: 60m-class Towering Red Colossal Titan + Beast Titan + flying Ally Squad!
-  const boss = spawnTitan('armored', -2, -52, state, deps, { sc: 3.75, isBoss: true });
-  boss.yaw = 0.12;
-  const ab = spawnTitan('abnormal', -30, -18, state, deps);
-  ab.yaw = 0.65;
-  const thrower = spawnTitan('thrower', 32, -34, state, deps, { sc: 1.85, isBoss: false });
-  thrower.yaw = -0.45;
+  // Dramatic Voxel Raid showcase: 60m Red Colossal + White Warhammer + Female Martial + Jaw Titan!
+  const boss = spawnTitan('armored', -2, -56, state, deps, { sc: 3.75, isBoss: true });
+  boss.yaw = 0.08;
+  const wh = spawnTitan('warhammer', 34, -36, state, deps, { sc: 2.35, isBoss: false });
+  wh.yaw = -0.45;
+  const fem = spawnTitan('female', -32, -26, state, deps, { sc: 2.05, isBoss: false });
+  fem.yaw = 0.58;
+  const jaw = spawnTitan('jaw', 16, -18, state, deps, { sc: 1.45, isBoss: false });
+  jaw.yaw = -0.28;
   hud.hideBossHUD();
   AudioFX.bossActive = false;
 

@@ -114,7 +114,7 @@ export function createGameState() {
     // Best records per raid (zero leveling/grinding)
     bestRecord: null,
     prog: {
-      unlocked: [true, true, true],
+      unlocked: [true, true, true, true, true, true, true],
     },
 
     // World & entities
@@ -139,6 +139,7 @@ export function createGameState() {
     resupplySpots: [], // { x, z, r, beacon }
     titans: [],
     boulders: [],
+    spikes: [],
     spears3D: [],
     lockState: { active: false, titan: null, partKey: 'nape' },
     hookPreview: null, // { point, titan, partKey, dist }

@@ -34,39 +34,44 @@ function getVoxelTitanGeoBundle(kind) {
   const isArmored = kind === 'armored';
   const isAbnormal = kind === 'abnormal';
   const isThrower = kind === 'thrower';
-  const armLenScale = isThrower ? 1.24 : isAbnormal ? 1.08 : 1.0;
+  const isJaw = kind === 'jaw';
+  const isWarhammer = kind === 'warhammer';
+  const isFemale = kind === 'female';
+  const armLenScale = isThrower ? 1.24 : isJaw ? 1.18 : isWarhammer ? 1.12 : isAbnormal ? 1.08 : 1.0;
 
   // 1. Chunky Layered Voxel Pelvis
   const pelvis = mergeParts([
-    bakeBox(2.85, 1.45, 1.95, 0, 0, 0),
-    bakeBox(2.35, 0.55, 2.15, 0, 0.22, 0.05),
+    bakeBox(isFemale ? 2.55 : 2.85, 1.45, isFemale ? 1.75 : 1.95, 0, 0, 0),
+    bakeBox(isFemale ? 2.15 : 2.35, 0.55, 2.05, 0, 0.22, 0.05),
   ]);
 
   // 2. Sculpted Layered Voxel Torso (Ribcage, Pecs, 6-pack Abs, Dorsal Spine Ridge!)
+  const torsoW = isThrower ? 3.55 : isFemale ? 2.75 : isJaw ? 2.95 : isWarhammer ? 3.15 : 3.25;
+  const waistW = isFemale ? 2.05 : isJaw ? 2.25 : 2.55;
   const torsoParts = [
     // Main upper chest block
-    bakeBox(isThrower ? 3.55 : 3.25, 1.85, isThrower ? 2.45 : 2.05, 0, 2.75, 0),
+    bakeBox(torsoW, 1.85, isThrower ? 2.45 : isFemale ? 1.85 : 2.05, 0, 2.75, 0),
     // Lower tapered waist/abdomen
-    bakeBox(2.55, 1.85, 1.78, 0, 1.12, 0),
+    bakeBox(waistW, 1.85, isFemale ? 1.55 : 1.78, 0, 1.12, 0),
     // Broad shoulder traps
-    bakeBox(3.75, 0.72, 1.85, 0, 3.52, -0.04),
+    bakeBox(isFemale ? 3.15 : 3.75, 0.72, 1.85, 0, 3.52, -0.04),
     // Front sculpted pectoral voxel slabs (+Z)
-    bakeBox(1.32, 0.88, 0.42, -0.78, 2.86, 1.06),
-    bakeBox(1.32, 0.88, 0.42, 0.78, 2.86, 1.06),
+    bakeBox(isFemale ? 1.10 : 1.32, 0.88, 0.42, isFemale ? -0.66 : -0.78, 2.86, 1.04),
+    bakeBox(isFemale ? 1.10 : 1.32, 0.88, 0.42, isFemale ? 0.66 : 0.78, 2.86, 1.04),
     // Sculpted 6-pack abs voxel blocks (+Z)
-    bakeBox(0.74, 0.42, 0.30, -0.44, 1.95, 0.92),
-    bakeBox(0.74, 0.42, 0.30, 0.44, 1.95, 0.92),
-    bakeBox(0.70, 0.40, 0.28, -0.42, 1.42, 0.90),
-    bakeBox(0.70, 0.40, 0.28, 0.42, 1.42, 0.90),
-    bakeBox(0.64, 0.38, 0.26, -0.38, 0.92, 0.86),
-    bakeBox(0.64, 0.38, 0.26, 0.38, 0.92, 0.86),
+    bakeBox(0.68, 0.42, 0.30, -0.40, 1.95, 0.90),
+    bakeBox(0.68, 0.42, 0.30, 0.40, 1.95, 0.90),
+    bakeBox(0.64, 0.40, 0.28, -0.38, 1.42, 0.88),
+    bakeBox(0.64, 0.40, 0.28, 0.38, 1.42, 0.88),
+    bakeBox(0.58, 0.38, 0.26, -0.34, 0.92, 0.84),
+    bakeBox(0.58, 0.38, 0.26, 0.34, 0.92, 0.84),
     // Dorsal scapula slabs + protruding spine blocks (-Z)
-    bakeBox(1.12, 1.24, 0.32, -0.82, 2.84, -1.04),
-    bakeBox(1.12, 1.24, 0.32, 0.82, 2.84, -1.04),
-    bakeBox(0.46, 0.38, 0.36, 0, 3.10, -1.10),
-    bakeBox(0.42, 0.38, 0.34, 0, 2.45, -1.06),
-    bakeBox(0.38, 0.38, 0.32, 0, 1.80, -1.00),
-    bakeBox(0.36, 0.38, 0.30, 0, 1.15, -0.96),
+    bakeBox(1.06, 1.24, 0.32, -0.76, 2.84, -1.02),
+    bakeBox(1.06, 1.24, 0.32, 0.76, 2.84, -1.02),
+    bakeBox(0.46, 0.38, 0.36, 0, 3.10, -1.08),
+    bakeBox(0.42, 0.38, 0.34, 0, 2.45, -1.04),
+    bakeBox(0.38, 0.38, 0.32, 0, 1.80, -0.98),
+    bakeBox(0.36, 0.38, 0.30, 0, 1.15, -0.94),
   ];
   const torso = mergeParts(torsoParts);
 
@@ -158,6 +163,24 @@ function getVoxelTitanGeoBundle(kind) {
     for (let i = -2; i <= 2; i++) {
       hairParts.push(bakeBox(0.34, 0.65 + (2 - Math.abs(i)) * 0.16, 0.42, i * 0.36, 1.24, -0.18 - Math.abs(i) * 0.1, -0.55, 0, -i * 0.14));
     }
+  } else if (isJaw) {
+    // Wild feral lion-like stepped voxel mane!
+    for (let i = -2; i <= 2; i++) {
+      hairParts.push(bakeBox(0.42, 1.25 + (2 - Math.abs(i)) * 0.22, 0.48, i * 0.42, 1.15, -0.32, -0.68, 0, -i * 0.18));
+      hairParts.push(bakeBox(0.44, 1.15, 0.42, i * 0.44, -0.15, -1.08, 0.28, 0, 0));
+    }
+  } else if (isFemale) {
+    // Crisp blonde short-bob swept voxel bangs & layered back!
+    hairParts.push(bakeBox(0.55, 0.85, 0.32, -0.78, 0.18, 0.62, 0.12, 0, 0.16));
+    hairParts.push(bakeBox(0.55, 0.85, 0.32, 0.78, 0.18, 0.62, 0.12, 0, -0.16));
+    hairParts.push(bakeBox(0.95, 0.45, 0.34, 0.25, 0.78, 0.86, 0.18, 0, -0.22));
+    for (let i = -2; i <= 2; i++) {
+      hairParts.push(bakeBox(0.42, 0.82, 0.36, i * 0.36, -0.18, -0.96, 0.08, 0, 0));
+    }
+  } else if (isWarhammer) {
+    // Sleek sculpted white lattice hood crest
+    hairParts.push(bakeBox(1.88, 0.62, 2.08, 0, 0.98, -0.02));
+    hairParts.push(bakeBox(0.42, 0.55, 1.95, 0, 1.32, -0.08));
   } else {
     // Shaggy stepped hanging voxel hair blocks
     for (let i = -2; i <= 2; i++) {
@@ -170,6 +193,69 @@ function getVoxelTitanGeoBundle(kind) {
   }
   const hairGeo = mergeParts(hairParts);
   const beardGeo = isThrower ? bakeBox(1.24, 0.68, 0.56, 0, -0.68, 0.66) : null;
+
+  // Boss-specific signature voxel accessories!
+  let jawMaskGeo = null;
+  let jawClawGeo = null;
+  if (isJaw) {
+    // Armored bone-white skull faceplate & oversized serrated fangs
+    const jm = [
+      bakeBox(1.86, 0.58, 0.46, 0, 0.24, 0.92),
+      bakeBox(0.46, 0.82, 0.52, -0.78, -0.20, 0.84),
+      bakeBox(0.46, 0.82, 0.52, 0.78, -0.20, 0.84),
+      bakeBox(1.52, 0.42, 0.58, 0, -0.58, 0.96),
+    ];
+    for (let i = -3; i <= 3; i++) {
+      jm.push(bakeBox(0.16, 0.36, 0.16, i * 0.21, -0.44, 1.12));
+    }
+    jawMaskGeo = mergeParts(jm);
+    // Razor-sharp hardened voxel bone claws on hands!
+    jawClawGeo = mergeParts([
+      bakeBox(0.20, 1.45, 0.24, 0, -1.35, -0.32, 0.18, 0, 0),
+      bakeBox(0.20, 1.65, 0.24, 0, -1.48, 0.0, 0.12, 0, 0),
+      bakeBox(0.20, 1.45, 0.24, 0, -1.35, 0.32, 0.18, 0, 0),
+    ]);
+  }
+
+  let warhammerVisorGeo = null;
+  let warhammerWeaponGeo = null;
+  if (isWarhammer) {
+    // Iconic white lattice visor grille across the face
+    const wv = [];
+    for (let i = -3; i <= 3; i++) {
+      wv.push(bakeBox(0.14, 1.45, 0.18, i * 0.26, -0.05, 1.04));
+    }
+    for (let r = -2; r <= 2; r++) {
+      wv.push(bakeBox(1.86, 0.14, 0.18, 0, r * 0.30, 1.04));
+    }
+    warhammerVisorGeo = mergeParts(wv);
+
+    // Massive 18m-scale Voxel Warhammer (extends forward along +Z from hand!)
+    warhammerWeaponGeo = mergeParts([
+      // Long reinforced crystal shaft
+      bakeBox(0.46, 0.46, 8.2, 0, -0.45, 2.4),
+      // Pommel counter-spike
+      bakeBox(0.76, 0.76, 0.95, 0, -0.45, -1.9),
+      // Massive double-headed voxel warhammer block at tip!
+      bakeBox(3.45, 1.85, 1.75, 0, -0.45, 6.25),
+      bakeBox(3.95, 1.25, 1.25, 0, -0.45, 6.25),
+      // Center crown spike
+      bakeBox(0.95, 0.95, 1.45, 0, -0.45, 7.55),
+    ]);
+  }
+
+  let femaleCrystalKnuckleGeo = null;
+  let femaleCrystalShinGeo = null;
+  if (isFemale) {
+    femaleCrystalKnuckleGeo = mergeParts([
+      bakeBox(0.95, 1.28, 1.25, 0, -0.58, 0.05),
+      bakeBox(0.45, 0.55, 0.45, 0, -1.25, 0.12),
+    ]);
+    femaleCrystalShinGeo = mergeParts([
+      bakeBox(1.38, 2.55, 0.48, 0, -1.35, 0.68),
+      bakeBox(1.22, 0.85, 2.25, 0, -2.75, 0.52),
+    ]);
+  }
 
   // 7. Voxel Arms, Hands & Fingers
   const upperLen = 2.38 * armLenScale;
@@ -249,6 +335,12 @@ function getVoxelTitanGeoBundle(kind) {
     tendon,
     footLGeo,
     footRGeo,
+    jawMaskGeo,
+    jawClawGeo,
+    warhammerVisorGeo,
+    warhammerWeaponGeo,
+    femaleCrystalKnuckleGeo,
+    femaleCrystalShinGeo,
     upperLen,
     lowerLen,
     thighLen,
@@ -270,37 +362,92 @@ export function createTitanRig(kind = 'normal', sc = 1.0, texLib = {}, shaders =
   const isArmored = kind === 'armored';
   const isAbnormal = kind === 'abnormal';
   const isThrower = kind === 'thrower';
+  const isJaw = kind === 'jaw';
+  const isWarhammer = kind === 'warhammer';
+  const isFemale = kind === 'female';
   const geos = getVoxelTitanGeoBundle(kind);
 
   const bodyMat = new THREE.MeshStandardMaterial({
-    color: isArmored ? 0xb5291e : isThrower ? 0x6b4b38 : isAbnormal ? 0xd9a896 : 0xdeaf8e,
-    roughness: isArmored ? 0.56 : 0.84,
-    metalness: isArmored ? 0.08 : 0.01,
-    envMapIntensity: isArmored ? 0.72 : 0.42,
-    emissive: isArmored ? 0x450904 : 0x0d0403,
-    emissiveIntensity: isArmored ? 0.48 : 0.05,
+    color: isArmored
+      ? 0xb5291e
+      : isWarhammer
+        ? 0xe8eff5
+        : isFemale
+          ? 0xc44840
+          : isJaw
+            ? 0x9b6b50
+            : isThrower
+              ? 0x6b4b38
+              : isAbnormal
+                ? 0xd9a896
+                : 0xdeaf8e,
+    roughness: isWarhammer ? 0.36 : isArmored ? 0.56 : 0.80,
+    metalness: isWarhammer ? 0.18 : isArmored ? 0.08 : 0.02,
+    envMapIntensity: isWarhammer ? 0.95 : isArmored ? 0.72 : 0.45,
+    emissive: isArmored ? 0x450904 : isWarhammer ? 0x10283d : isFemale ? 0x260909 : 0x0d0403,
+    emissiveIntensity: isArmored ? 0.48 : isWarhammer ? 0.34 : isFemale ? 0.22 : 0.05,
   });
 
   const armorMat = new THREE.MeshStandardMaterial({
-    color: 0xe6dcc8,
-    roughness: 0.62,
-    metalness: 0.12,
+    color: isWarhammer ? 0xdbeeff : 0xe6dcc8,
+    roughness: isWarhammer ? 0.32 : 0.62,
+    metalness: isWarhammer ? 0.25 : 0.12,
+    emissive: isWarhammer ? 0x163858 : 0x000000,
+    emissiveIntensity: isWarhammer ? 0.25 : 0.0,
+  });
+
+  const crystalMat = new THREE.MeshStandardMaterial({
+    color: isWarhammer ? 0xd6f4ff : 0x46c8ff,
+    emissive: isWarhammer ? 0x2088cc : 0x1890ff,
+    emissiveIntensity: isWarhammer ? 0.72 : 1.15,
+    roughness: 0.18,
+    metalness: 0.28,
+  });
+
+  const boneMat = new THREE.MeshStandardMaterial({
+    color: 0xf2ebd9,
+    roughness: 0.46,
+    metalness: 0.08,
   });
 
   const hairMat = new THREE.MeshStandardMaterial({
-    color: isArmored ? 0xede2c4 : isThrower ? 0x3b2619 : isAbnormal ? 0x451517 : 0x261d19,
-    roughness: 0.86,
+    color: isFemale
+      ? 0xf2d16b
+      : isWarhammer
+        ? 0xf4f8fc
+        : isJaw
+          ? 0x4b331f
+          : isArmored
+            ? 0xede2c4
+            : isThrower
+              ? 0x3b2619
+              : isAbnormal
+                ? 0x451517
+                : 0x261d19,
+    roughness: 0.82,
   });
 
   const socketMat = new THREE.MeshStandardMaterial({ color: 0x100707, roughness: 0.92 });
   const mouthInteriorMat = new THREE.MeshStandardMaterial({ color: 0x380b0b, roughness: 0.68 });
   const toothMat = new THREE.MeshStandardMaterial({ color: 0xf2ebda, roughness: 0.38 });
 
-  const eyeGlowColor = isArmored ? 0xffaa1a : isAbnormal ? 0xff2a1f : isThrower ? 0xffb82e : 0xe3eccd;
+  const eyeGlowColor = isWarhammer
+    ? 0x4ef0ff
+    : isFemale
+      ? 0x38d8ff
+      : isJaw
+        ? 0xffcc22
+        : isArmored
+          ? 0xffaa1a
+          : isAbnormal
+            ? 0xff2a1f
+            : isThrower
+              ? 0xffb82e
+              : 0xe3eccd;
   const eyeMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     emissive: eyeGlowColor,
-    emissiveIntensity: isArmored || isAbnormal || isThrower ? 2.4 : 0.9,
+    emissiveIntensity: isArmored || isAbnormal || isThrower || isJaw || isWarhammer || isFemale ? 2.5 : 0.9,
     roughness: 0.18,
   });
   const pupilMat = new THREE.MeshBasicMaterial({ color: 0x090505 });
@@ -370,8 +517,8 @@ export function createTitanRig(kind = 'normal', sc = 1.0, texLib = {}, shaders =
     torsoPivot.add(furMesh);
   }
 
-  // Chunky Voxel Bone-Armor Plates for Armored Colossus!
-  if (isArmored) {
+  // Chunky Voxel Bone-Armor Plates for Armored Colossus & White Hardened Plates for Warhammer!
+  if (isArmored || isWarhammer) {
     for (const side of [-1, 1]) {
       addArmorBlock(1.48, 1.12, 0.34, torsoPivot, side * 0.84, 2.86, 1.18, 0, side * 0.14, 0);
       addArmorBlock(1.26, 0.46, 0.30, torsoPivot, side * 0.96, 3.68, 0.44, -0.35, side * 0.15, -side * 0.18);
@@ -382,6 +529,17 @@ export function createTitanRig(kind = 'normal', sc = 1.0, texLib = {}, shaders =
       addArmorBlock(1.56 - row * 0.14, 0.44, 0.28, torsoPivot, 0, 1.98 - row * 0.54, 1.08);
     }
     addArmorBlock(2.25, 0.62, 0.32, bodyPivot, 0, 0.02, 1.08);
+  }
+  // Female Titan pale skin accent plates contrasting red muscle fibers
+  if (isFemale) {
+    const skinPlateMat = new THREE.MeshStandardMaterial({ color: 0xf0ddd0, roughness: 0.72 });
+    const addSkin = (w, h, d, x, y, z) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), skinPlateMat);
+      m.position.set(x, y, z);
+      torsoPivot.add(m);
+    };
+    addSkin(2.42, 0.92, 1.92, 0, 2.82, 0.04);
+    addSkin(1.88, 1.15, 1.62, 0, 1.48, 0.04);
   }
 
   // NECK & VOXEL NAPE WEAKPOINT
@@ -397,6 +555,12 @@ export function createTitanRig(kind = 'normal', sc = 1.0, texLib = {}, shaders =
   napeMesh.name = 'TitanNapeWeakpoint';
   napeMesh.position.set(0, 0.34, -0.82);
   neckPivot.add(napeMesh);
+
+  // Female Titan Crystal Nape Guard Shell (visible when napeGuarded === true!)
+  const napeGuardMesh = new THREE.Mesh(new THREE.BoxGeometry(1.58, 1.45, 0.76), crystalMat);
+  napeGuardMesh.position.set(0, 0.34, -0.92);
+  napeGuardMesh.visible = false;
+  neckPivot.add(napeGuardMesh);
 
   // HEAD, GLOWING VOXEL EYES, HINGED JAW & HAIR
   const headPivot = new THREE.Group();
@@ -433,6 +597,16 @@ export function createTitanRig(kind = 'normal', sc = 1.0, texLib = {}, shaders =
     addArmorBlock(0.32, 0.72, 0.74, headPivot, 0.88, -0.06, 0.54);
     addArmorBlock(1.24, 0.48, 0.36, jawPivot, 0, -0.36, 0.92);
   }
+  if (isJaw && geos.jawMaskGeo) {
+    const jm = new THREE.Mesh(geos.jawMaskGeo, boneMat);
+    jm.castShadow = true;
+    headPivot.add(jm);
+  }
+  if (isWarhammer && geos.warhammerVisorGeo) {
+    const wv = new THREE.Mesh(geos.warhammerVisorGeo, boneMat);
+    wv.castShadow = true;
+    headPivot.add(wv);
+  }
 
   const handHazardMat = new THREE.MeshBasicMaterial({
     color: 0xff2838,
@@ -443,16 +617,20 @@ export function createTitanRig(kind = 'normal', sc = 1.0, texLib = {}, shaders =
     blending: THREE.AdditiveBlending,
   });
 
+  let weaponTip = null;
+  let weaponMid = null;
+  let weaponDangerBox = null;
+
   // ARTICULATED VOXEL ARMS
   function buildArm(side) {
     const shoulderPivot = new THREE.Group();
-    shoulderPivot.position.set(side * (isThrower ? 2.24 : 2.02), 3.45, 0.05);
+    shoulderPivot.position.set(side * (isThrower ? 2.24 : isFemale ? 1.78 : 2.02), 3.45, 0.05);
 
     const deltoid = new THREE.Mesh(geos.deltoid, bodyMat);
     deltoid.castShadow = true;
     shoulderPivot.add(deltoid);
 
-    if (isArmored) {
+    if (isArmored || isWarhammer) {
       addArmorBlock(0.42, 1.32, 1.48, shoulderPivot, side * 0.76, 0.14, 0);
     }
 
@@ -477,7 +655,7 @@ export function createTitanRig(kind = 'normal', sc = 1.0, texLib = {}, shaders =
     forearm.receiveShadow = true;
     forearmGroup.add(forearm);
 
-    if (isArmored) {
+    if (isArmored || isWarhammer) {
       addArmorBlock(0.32, geos.lowerLen * 0.76, 0.96, forearmGroup, side * 0.52, -geos.lowerLen * 0.48, 0.06);
     }
 
@@ -489,9 +667,43 @@ export function createTitanRig(kind = 'normal', sc = 1.0, texLib = {}, shaders =
     mergedHand.castShadow = true;
     handGroup.add(mergedHand);
 
+    // Jaw Titan hardened bone claws on both hands!
+    if (isJaw && geos.jawClawGeo) {
+      const claws = new THREE.Mesh(geos.jawClawGeo, boneMat);
+      claws.castShadow = true;
+      handGroup.add(claws);
+    }
+
+    // Female Titan glowing blue crystal knuckles on both hands!
+    if (isFemale && geos.femaleCrystalKnuckleGeo) {
+      const knuck = new THREE.Mesh(geos.femaleCrystalKnuckleGeo, crystalMat);
+      knuck.castShadow = true;
+      handGroup.add(knuck);
+    }
+
+    // Warhammer Titan colossal 18m+ White Voxel Warhammer in Right Hand!
+    if (isWarhammer && side > 0 && geos.warhammerWeaponGeo) {
+      const hammerMesh = new THREE.Mesh(geos.warhammerWeaponGeo, crystalMat);
+      hammerMesh.castShadow = true;
+      handGroup.add(hammerMesh);
+
+      weaponMid = new THREE.Object3D();
+      weaponMid.position.set(0, -0.45, 3.2);
+      handGroup.add(weaponMid);
+
+      weaponTip = new THREE.Object3D();
+      weaponTip.position.set(0, -0.45, 6.4);
+      handGroup.add(weaponTip);
+
+      weaponDangerBox = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.3, 2.6), handHazardMat);
+      weaponDangerBox.position.set(0, -0.45, 6.25);
+      weaponDangerBox.visible = false;
+      handGroup.add(weaponDangerBox);
+    }
+
     // 3D Voxel Danger Glow around each Titan Hand so players can read & dodge the actual hand!
-    const handDangerBox = new THREE.Mesh(new THREE.BoxGeometry(1.45, 1.65, 1.45), handHazardMat);
-    handDangerBox.position.set(0, -0.55, 0);
+    const handDangerBox = new THREE.Mesh(new THREE.BoxGeometry(1.55, 1.75, 1.55), handHazardMat);
+    handDangerBox.position.set(0, -0.6, 0);
     handDangerBox.visible = false;
     handGroup.add(handDangerBox);
 
@@ -527,8 +739,13 @@ export function createTitanRig(kind = 'normal', sc = 1.0, texLib = {}, shaders =
     calf.receiveShadow = true;
     kneePivot.add(calf);
 
-    if (isArmored) {
+    if (isArmored || isWarhammer) {
       addArmorBlock(1.06, 2.02, 0.32, kneePivot, 0, -1.25, 0.62);
+    }
+    if (isFemale && side > 0 && geos.femaleCrystalShinGeo) {
+      const shin = new THREE.Mesh(geos.femaleCrystalShinGeo, crystalMat);
+      shin.castShadow = true;
+      kneePivot.add(shin);
     }
 
     const tendonMesh = new THREE.Mesh(geos.tendon, tendonMat);
@@ -664,10 +881,15 @@ export function createTitanRig(kind = 'normal', sc = 1.0, texLib = {}, shaders =
     const isDevour = tState === 'devour';
     const isWireGrab = tState === 'wire_grab';
     const isThrow = tState === 'throw' || tState === 'throwWindup' || tState === 'throw_windup';
+    const isLeapWindup = tState === 'leap_windup';
+    const isLeapAttack = tState === 'leap_attack';
+    const isNapeGuard = tState === 'nape_guard' || Boolean(titanData.napeGuarded);
     const isDying = !alive || tState === 'dying' || tState === 'dead';
     const isMoving =
-      !isKneel && !isStun && !isDying && !isWindup && !isAttack && !isDevour && !isWireGrab &&
+      !isKneel && !isStun && !isDying && !isWindup && !isAttack && !isDevour && !isWireGrab && !isLeapWindup && !isLeapAttack &&
       (titanData.moving !== false && ((titanData.speed || 0) > 0.1 || tState === 'chase' || tState === 'patrol' || tState === 'walk' || tState === 'run'));
+
+    napeGuardMesh.visible = Boolean(titanData.napeGuarded && !isDying);
 
     if (typeof titanData.x === 'number') root.position.x = titanData.x;
     if (typeof titanData.y === 'number') root.position.y = titanData.y;
@@ -697,18 +919,25 @@ export function createTitanRig(kind = 'normal', sc = 1.0, texLib = {}, shaders =
     }
 
     const isStomp = titanData.attackType === 'stomp';
+    const isHammerStrike =
+      titanData.attackType === 'hammer_slam' || titanData.attackType === 'hammer_sweep';
+    const isKickStrike = titanData.attackType === 'roundhouse_kick';
     const isHandStrike =
-      (isWindup || isAttack) &&
+      (isWindup || isAttack || isLeapWindup || isLeapAttack) &&
       !isDying &&
       !armsBroken &&
       (titanData.attackType === 'swipe' ||
         titanData.attackType === 'air_swat' ||
-        titanData.attackType === 'grab');
+        titanData.attackType === 'grab' ||
+        titanData.attackType === 'combo_punch' ||
+        isLeapWindup ||
+        isLeapAttack);
 
-    // Ground telegraph ring ONLY shows for ground Stomp (so players know aerial hand attacks must be dodged by avoiding the 3D hands!)
-    if (isWindup && !isDying && isStomp) {
+    // Ground telegraph ring ONLY shows for ground Stomp or Warhammer Slam impact zone!
+    if (isWindup && !isDying && (isStomp || titanData.attackType === 'hammer_slam')) {
       warnRing.visible = true;
       const pulse = 0.82 + 0.18 * Math.sin(time * 18.0);
+      warnOuterMat.color.setHex(titanData.attackType === 'hammer_slam' ? 0x38e8ff : 0xff2233);
       warnOuterMat.opacity = 0.58 + 0.34 * pulse;
       warnInnerMat.opacity = 0.18 + 0.16 * pulse;
       warnRing.rotation.z = time * 1.4;
@@ -716,19 +945,23 @@ export function createTitanRig(kind = 'normal', sc = 1.0, texLib = {}, shaders =
       warnRing.visible = false;
     }
 
-    // 3D Hand Danger Aura glows brightly during hand windup & active swing!
-    if (isHandStrike) {
+    // 3D Hand / Warhammer Danger Aura glows brightly during windup & active swing!
+    if (isHandStrike || ((isWindup || isAttack) && isHammerStrike && !armsBroken && !isDying)) {
       const pulse = 0.5 + 0.5 * Math.sin(time * 24.0);
-      handHazardMat.color.setHex(titanData.attackType === 'grab' ? 0xff9911 : 0xff2438);
-      handHazardMat.opacity = isAttack ? 0.55 : 0.22 + pulse * 0.24;
-      armR.handDangerBox.visible = true;
-      armL.handDangerBox.visible = titanData.attackType !== 'grab';
+      handHazardMat.color.setHex(
+        isHammerStrike ? 0x38e8ff : titanData.attackType === 'grab' ? 0xff9911 : 0xff2438
+      );
+      handHazardMat.opacity = isAttack || isLeapAttack ? 0.58 : 0.24 + pulse * 0.24;
+      armR.handDangerBox.visible = !isHammerStrike;
+      armL.handDangerBox.visible = !isHammerStrike && titanData.attackType !== 'grab';
+      if (weaponDangerBox) weaponDangerBox.visible = isHammerStrike;
     } else {
       armR.handDangerBox.visible = false;
       armL.handDangerBox.visible = false;
+      if (weaponDangerBox) weaponDangerBox.visible = false;
     }
 
-    const strideRate = isAbnormal ? 7.4 : isArmored ? 4.4 : isThrower ? 3.8 : 4.2;
+    const strideRate = isJaw ? 8.6 : isFemale ? 6.4 : isAbnormal ? 7.4 : isWarhammer ? 4.0 : isArmored ? 4.4 : isThrower ? 3.8 : 4.2;
     if (isMoving) animPhase += safeDt * strideRate;
     else if (!isDying) animPhase += safeDt * 1.4;
 
@@ -747,7 +980,7 @@ export function createTitanRig(kind = 'normal', sc = 1.0, texLib = {}, shaders =
     let targetJawX = 0.08 + Math.max(0, Math.sin(time * 2.2)) * 0.06;
 
     let lHipX = 0, lKneeX = 0.06;
-    let rHipX = 0, rKneeX = 0.06;
+    let rHipX = 0, rHipZ = 0, rKneeX = 0.06;
     let lShX = 0.08, lShZ = -0.18, lElbX = -0.25;
     let rShX = 0.08, rShZ = 0.18, rElbX = -0.25;
 
@@ -798,6 +1031,25 @@ export function createTitanRig(kind = 'normal', sc = 1.0, texLib = {}, shaders =
       targetJawX = 0.55;
       rShX = -2.65; rShZ = 0.35; rElbX = -0.35;
       lShX = -1.45; lShZ = -0.45; lElbX = -0.65;
+    } else if (isLeapWindup) {
+      // Jaw Titan coiled predator crouch before launching skyward!
+      targetBodyY = 3.85 * sc;
+      targetTorsoX = 0.68;
+      targetHeadX = -0.52;
+      targetJawX = 0.85;
+      lHipX = -1.15; lKneeX = 1.95;
+      rHipX = -1.15; rKneeX = 1.95;
+      lShX = -1.10; lShZ = -0.75; lElbX = -0.75;
+      rShX = -1.10; rShZ = 0.75; rElbX = -0.75;
+    } else if (isLeapAttack) {
+      // Jaw Titan airborne pounce with bone claws slashing wide forward!
+      targetBodyY = 6.25 * sc;
+      targetTorsoX = 0.55;
+      targetJawX = 0.92;
+      lHipX = 0.65; lKneeX = 0.45;
+      rHipX = 0.65; rKneeX = 0.45;
+      lShX = -2.15; lShZ = -0.55; lElbX = -0.18;
+      rShX = -2.15; rShZ = 0.55; rElbX = -0.18;
     } else if (isWindup) {
       // Aim arm elevation dynamically toward target height so hands visibly telegraph where they'll swat!
       const tgtNormY =
@@ -806,7 +1058,15 @@ export function createTitanRig(kind = 'normal', sc = 1.0, texLib = {}, shaders =
           : 0.7;
       targetBodyY = 5.75 * sc;
       targetTorsoX = isStomp ? -0.10 : -0.22;
-      targetTorsoY = isStomp ? -0.18 : titanData.attackType === 'air_swat' ? -0.88 : -0.58;
+      targetTorsoY = isStomp
+        ? -0.18
+        : isHammerStrike
+          ? -0.95
+          : isKickStrike
+            ? -0.82
+            : titanData.attackType === 'air_swat'
+              ? -0.88
+              : -0.58;
       targetJawX = titanData.attackType === 'grab' ? 0.85 : 0.66;
       targetHeadX = -0.18;
       if (isStomp) {
@@ -815,6 +1075,33 @@ export function createTitanRig(kind = 'normal', sc = 1.0, texLib = {}, shaders =
         rHipX = -1.25; rKneeX = 1.45;
         lShX = -0.55; lShZ = -0.65; lElbX = -0.45;
         rShX = -0.55; rShZ = 0.65; rElbX = -0.45;
+      } else if (titanData.attackType === 'hammer_slam') {
+        // Warhammer Titan raises massive 18m warhammer sky-high overhead!
+        targetTorsoX = -0.34;
+        rShX = -2.85; rShZ = 0.35; rElbX = -0.25;
+        lShX = -2.35; lShZ = -0.25; lElbX = -0.45;
+        lHipX = -0.24; lKneeX = 0.38;
+        rHipX = 0.20; rKneeX = 0.22;
+      } else if (titanData.attackType === 'hammer_sweep') {
+        // Warhammer Titan cocks huge hammer wide to the right for sweeping arc!
+        const aimLift = 1.25 + tgtNormY * 0.75;
+        rShX = -aimLift; rShZ = 1.42; rElbX = -0.15;
+        lShX = -1.15; lShZ = -0.65; lElbX = -0.55;
+        lHipX = -0.24; lKneeX = 0.36;
+        rHipX = 0.22; rKneeX = 0.24;
+      } else if (isKickStrike) {
+        // Female Titan martial-arts chambered high roundhouse kick windup!
+        targetTorsoZ = -0.34;
+        lHipX = 0.12; lKneeX = 0.25;
+        rHipX = -1.35; rHipZ = 0.85; rKneeX = 1.65;
+        lShX = -1.15; lShZ = -0.45; lElbX = -1.35;
+        rShX = -1.15; rShZ = 0.45; rElbX = -1.35;
+      } else if (titanData.attackType === 'combo_punch') {
+        // Female Titan tight boxing stance windup
+        lShX = -1.25; lShZ = -0.32; lElbX = -1.45;
+        rShX = -1.55; rShZ = 0.55; rElbX = -1.35;
+        lHipX = -0.28; lKneeX = 0.42;
+        rHipX = 0.26; rKneeX = 0.34;
       } else if (titanData.attackType === 'air_swat') {
         // Cock right arm wide and high to swat airborne scouts out of the sky!
         const aimLift = 1.35 + tgtNormY * 1.05;
@@ -851,6 +1138,41 @@ export function createTitanRig(kind = 'normal', sc = 1.0, texLib = {}, shaders =
         rHipX = 0.32; rKneeX = 0.12;
         lShX = -0.35; lShZ = -0.55; lElbX = -0.4;
         rShX = -0.35; rShZ = 0.55; rElbX = -0.4;
+      } else if (titanData.attackType === 'hammer_slam') {
+        // Smash massive warhammer violently down into the earth!
+        targetTorsoX = 0.58;
+        targetTorsoY = 0.35;
+        rShX = -0.42; rShZ = -0.15; rElbX = -0.08;
+        lShX = -0.55; lShZ = -0.35; lElbX = -0.35;
+        lHipX = -0.38; lKneeX = 0.62;
+        rHipX = 0.28; rKneeX = 0.32;
+      } else if (titanData.attackType === 'hammer_sweep') {
+        // Sweeping wide horizontal warhammer cleave!
+        const sweepX = -0.85 - tgtNormY * 0.65;
+        targetTorsoX = 0.24;
+        targetTorsoY = 1.15;
+        rShX = sweepX; rShZ = -0.95; rElbX = -0.08;
+        lShX = -0.65; lShZ = -0.45; lElbX = -0.45;
+        lHipX = -0.32; lKneeX = 0.48;
+        rHipX = 0.24; rKneeX = 0.28;
+      } else if (isKickStrike) {
+        // Female Titan full-extension crystal high roundhouse kick!
+        targetTorsoZ = -0.52;
+        targetTorsoY = 0.95;
+        lHipX = 0.10; lKneeX = 0.18;
+        rHipX = -1.68; rHipZ = 0.55; rKneeX = 0.08;
+        lShX = -0.95; lShZ = -0.65; lElbX = -1.15;
+        rShX = -0.65; rShZ = 0.75; rElbX = -0.85;
+      } else if (titanData.attackType === 'combo_punch') {
+        // Rapid alternating left-right crystal boxing hooks!
+        const alt = Math.sin(time * 28.0) >= 0;
+        const aimX = -1.15 - tgtNormY * 0.75;
+        targetTorsoX = 0.28;
+        targetTorsoY = alt ? 0.68 : -0.68;
+        rShX = alt ? aimX : -1.15; rShZ = alt ? -0.25 : 0.45; rElbX = alt ? -0.12 : -1.35;
+        lShX = alt ? -1.15 : aimX; lShZ = alt ? -0.45 : 0.25; lElbX = alt ? -1.35 : -0.12;
+        lHipX = -0.28; lKneeX = 0.44;
+        rHipX = 0.26; rKneeX = 0.30;
       } else if (titanData.attackType === 'air_swat') {
         // Sweeping diagonal hand swat across target altitude!
         const sweepX = -0.45 - tgtNormY * 0.95;
@@ -879,6 +1201,14 @@ export function createTitanRig(kind = 'normal', sc = 1.0, texLib = {}, shaders =
         lHipX = -0.32; lKneeX = 0.48;
         rHipX = 0.24; rKneeX = 0.26;
       }
+    } else if (isNapeGuard && tState === 'nape_guard') {
+      // Female Titan shields her crystallized nape with both hands!
+      targetBodyY = 5.45 * sc;
+      targetTorsoX = 0.22;
+      lShX = -2.45; lShZ = -0.12; lElbX = -1.85;
+      rShX = -2.45; rShZ = 0.12; rElbX = -1.85;
+      lHipX = -0.25; lKneeX = 0.45;
+      rHipX = 0.22; rKneeX = 0.35;
     } else if (isThrow) {
       const pitchBack = Math.sin(time * 5.0) * 0.5 + 0.5;
       targetTorsoY = -0.75 + pitchBack * 1.15;
@@ -887,7 +1217,30 @@ export function createTitanRig(kind = 'normal', sc = 1.0, texLib = {}, shaders =
       rShX = -2.65 + pitchBack * 1.85; rShZ = 0.65; rElbX = -0.45;
       lShX = -0.95; lShZ = -0.55; lElbX = -0.65;
     } else if (isMoving) {
-      if (isAbnormal) {
+      if (isJaw) {
+        // Feral low-crouched high-speed predator sprint!
+        const bounce = Math.abs(s) * 0.55 * sc;
+        targetBodyY = 4.95 * sc + bounce;
+        targetTorsoX = 0.58;
+        targetTorsoY = s * 0.28;
+        targetHeadX = -0.42;
+        targetJawX = 0.45 + Math.abs(s) * 0.25;
+        lHipX = s * 0.98; lKneeX = Math.max(0.15, -c * 1.15 + 0.48);
+        rHipX = -s * 0.98; rKneeX = Math.max(0.15, c * 1.15 + 0.48);
+        lShX = -1.05 - c * 0.75; lShZ = -0.45; lElbX = -0.42;
+        rShX = -1.05 + c * 0.75; rShZ = 0.45; rElbX = -0.42;
+      } else if (isFemale) {
+        // Sleek athletic martial-arts sprint!
+        const stepBob = Math.abs(s) * 0.32 * sc;
+        targetBodyY = 5.75 * sc + stepBob;
+        targetTorsoX = 0.26;
+        targetTorsoY = s * 0.24;
+        targetJawX = 0.14;
+        lHipX = s * 0.84; lKneeX = Math.max(0.08, -c * 0.92 + 0.28);
+        rHipX = -s * 0.84; rKneeX = Math.max(0.08, c * 0.92 + 0.28);
+        lShX = -0.85 - s * 0.65; lShZ = -0.26; lElbX = -1.25;
+        rShX = -0.85 + s * 0.65; rShZ = 0.26; rElbX = -1.25;
+      } else if (isAbnormal) {
         const bounce = Math.abs(s) * 0.65 * sc;
         targetBodyY = 5.55 * sc + bounce;
         targetTorsoX = 0.34;
@@ -954,6 +1307,7 @@ export function createTitanRig(kind = 'normal', sc = 1.0, texLib = {}, shaders =
     legL.hipPivot.rotation.x += (lHipX - legL.hipPivot.rotation.x) * k;
     legL.kneePivot.rotation.x += (lKneeX - legL.kneePivot.rotation.x) * k;
     legR.hipPivot.rotation.x += (rHipX - legR.hipPivot.rotation.x) * k;
+    legR.hipPivot.rotation.z += (rHipZ - legR.hipPivot.rotation.z) * k;
     legR.kneePivot.rotation.x += (rKneeX - legR.kneePivot.rotation.x) * k;
 
     armL.shoulderPivot.rotation.x += (lShX - armL.shoulderPivot.rotation.x) * k;
@@ -966,7 +1320,7 @@ export function createTitanRig(kind = 'normal', sc = 1.0, texLib = {}, shaders =
 
   function dispose() {
     [
-      bodyMat, armorMat, hairMat, socketMat, mouthInteriorMat, toothMat,
+      bodyMat, armorMat, crystalMat, boneMat, hairMat, socketMat, mouthInteriorMat, toothMat,
       eyeMat, pupilMat, tendonMatL, tendonMatR, stumpMat, napeMat,
       warnOuterMat, warnInnerMat, handHazardMat,
     ].forEach((m) => m && m.dispose && m.dispose());
@@ -985,6 +1339,8 @@ export function createTitanRig(kind = 'normal', sc = 1.0, texLib = {}, shaders =
     elbowR: armR.elbowPivot,
     footL: legL.footGroup,
     footR: legR.footGroup,
+    weaponMid,
+    weaponTip,
     warnRing,
     armorPieces,
     updateAnim,

@@ -35,6 +35,9 @@ const VOXEL_CALLOUT_MAP = {
   '切断!!': '◆ WIRE CUT!!',
   '救出成功!!': '★ SQUAD RESCUE!!',
   '蘇生完了!!': '✚ ALLY REVIVED!!',
+  '引き裂き!!': '✕ CLAW REND',
+  '地砕き!!': '◆ EARTH SHATTER',
+  '貫通!!': '▲ CRYSTAL SPIKE',
 };
 
 const els = {};

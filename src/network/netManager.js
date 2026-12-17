@@ -177,6 +177,7 @@ export function createNetManager(state, callbacks = {}) {
         st: t.state,
         at: t.attackType || 'swipe',
         ty: Math.round((t.attackTargetY ?? 8) * 10) / 10,
+        ng: t.napeGuarded ? 1 : 0,
         ds: Math.round((t.dissolve || 0) * 100) / 100,
         lb: t.parts?.legs?.broken ? 1 : 0,
         ab: t.parts?.arms?.broken ? 1 : 0,

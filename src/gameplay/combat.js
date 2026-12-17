@@ -31,6 +31,10 @@ let sharedSpearFinGeo = null;
 let sharedSpearBodyMat = null;
 let sharedSpearTipMat = null;
 let sharedSpearGlowMat = null;
+let sharedSpikeGeo = null;
+let sharedSpikeMat = null;
+let sharedSpikeWarnGeo = null;
+let sharedSpikeWarnMat = null;
 
 // Wave transition timer (cleanly cleared on mission reset)
 let nextWaveTimer = 0;
@@ -79,6 +83,29 @@ function ensureProjectileAssets() {
       emissive: 0xff6600,
       emissiveIntensity: 2.2,
       roughness: 0.3,
+    });
+  }
+
+  if (!sharedSpikeGeo) {
+    // Stepped Voxel White Crystal Spire (Warhammer Titan signature!)
+    sharedSpikeGeo = new THREE.BoxGeometry(2.1, 1.0, 2.1);
+    sharedSpikeGeo.translate(0, 0.5, 0);
+    sharedSpikeMat = new THREE.MeshStandardMaterial({
+      color: 0xe6f4ff,
+      emissive: 0x2299ee,
+      emissiveIntensity: 0.72,
+      roughness: 0.25,
+      metalness: 0.22,
+    });
+    sharedSpikeWarnGeo = new THREE.RingGeometry(1.1, 2.6, 8);
+    sharedSpikeWarnGeo.rotateX(-Math.PI * 0.5);
+    sharedSpikeWarnMat = new THREE.MeshBasicMaterial({
+      color: 0x38e8ff,
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
     });
   }
 }
@@ -174,6 +201,7 @@ export function getPartLabel(t, partKey = 'nape') {
   if (partKey === 'legs') return t?.parts?.legs?.broken ? '脚部 [破壊済]' : '脚部';
   if (partKey === 'arms') return t?.parts?.arms?.broken ? '腕部 [破壊済]' : '腕部';
   if (partKey === 'armor') return t?.parts?.armor?.broken ? '装甲 [破壊済]' : '硬質装甲';
+  if (t?.napeGuarded) return 'うなじ [硬質化ガード]';
   if (t?.parts?.armor && !t.parts.armor.broken) return 'うなじ [要装甲破壊]';
   return 'うなじ (弱点)';
 }
@@ -226,6 +254,33 @@ function checkTitanAttackHit3D(t, px, py, pz, padding = 0) {
       return true;
     }
     return false;
+  }
+
+  // 1b. Warhammer Titan Giant 3D Warhammer Weapon Hitbox!
+  if ((t.attackType === 'hammer_slam' || t.attackType === 'hammer_sweep') && !t.parts?.arms?.broken) {
+    if (rig?.weaponTip && rig?.handR) {
+      rig.weaponTip.getWorldPosition(_limbA);
+      rig.handR.getWorldPosition(_limbB);
+      const hammerRad = Math.min(5.8, 2.05 * sc) + padding;
+      if (distPointToSegment3D(px, py, pz, _limbA.x, _limbA.y, _limbA.z, _limbB.x, _limbB.y, _limbB.z) <= hammerRad) {
+        return true;
+      }
+      // Extra hammerhead impact zone at tip
+      if (Math.hypot(px - _limbA.x, py - _limbA.y, pz - _limbA.z) <= hammerRad * 1.18) {
+        return true;
+      }
+      return false;
+    }
+  }
+
+  // 1c. Female Titan Crystal High Roundhouse Kick (Right Leg 3D Capsule!)
+  if (t.attackType === 'roundhouse_kick') {
+    if (rig?.footR && rig?.tendR) {
+      rig.footR.getWorldPosition(_limbA);
+      rig.tendR.getWorldPosition(_limbB);
+      const kickRad = Math.min(4.8, 1.9 * sc) + padding;
+      return distPointToSegment3D(px, py, pz, _limbA.x, _limbA.y, _limbA.z, _limbB.x, _limbB.y, _limbB.z) <= kickRad;
+    }
   }
 
   // If arms are severed, titan cannot swat or grab far — only close torso shove!
@@ -426,11 +481,35 @@ export function spawnTitan(kind, x, z, state, deps = {}, opts = null) {
     name = '獣の巨像 // BEAST COLOSSUS';
   } else if (kind === 'armored') {
     sc = 3.85;
-    maxHp = 8200;
-    speed = 7.4;
-    turnRate = 0.62;
-    atkDmg = 42;
+    maxHp = 7200;
+    speed = 7.2;
+    turnRate = 0.60;
+    atkDmg = 36;
     name = '超大型巨人 // COLOSSAL TITAN';
+    isBoss = true;
+  } else if (kind === 'jaw') {
+    sc = 1.85;
+    maxHp = 5800;
+    speed = 14.5;
+    turnRate = 1.45;
+    atkDmg = 34;
+    name = '顎の高速巨像 // JAW TITAN';
+    isBoss = true;
+  } else if (kind === 'warhammer') {
+    sc = 2.85;
+    maxHp = 7400;
+    speed = 5.8;
+    turnRate = 0.68;
+    atkDmg = 42;
+    name = '戦鎚の白亜巨像 // WARHAMMER TITAN';
+    isBoss = true;
+  } else if (kind === 'female') {
+    sc = 2.35;
+    maxHp = 6600;
+    speed = 10.6;
+    turnRate = 1.18;
+    atkDmg = 36;
+    name = '女型の格闘巨像 // FEMALE TITAN';
     isBoss = true;
   } else {
     sc = 1.0 + Math.random() * 0.14;
@@ -473,8 +552,10 @@ export function spawnTitan(kind, x, z, state, deps = {}, opts = null) {
   const baseArmorHp = opts && typeof opts.armorHp === 'number'
     ? opts.armorHp
     : kind === 'armored'
-    ? 580
-    : 0;
+      ? 580
+      : kind === 'warhammer'
+        ? 1100
+        : 0;
   const legHp = isBoss && !(opts && opts.skipScale) ? Math.round(baseLegHp * scaleCfg.partMul) : baseLegHp;
   const armHp = isBoss && !(opts && opts.skipScale) ? Math.round(baseArmHp * scaleCfg.partMul) : baseArmHp;
   const armorMaxHp = isBoss && !(opts && opts.skipScale) ? Math.round(baseArmorHp * scaleCfg.armorMul) : baseArmorHp;
@@ -494,7 +575,11 @@ export function spawnTitan(kind, x, z, state, deps = {}, opts = null) {
     tx: safePos.x,
     tz: safePos.z,
     vx: 0,
+    vy: 0,
     vz: 0,
+    ty: 0,
+    leapVx: 0,
+    leapVz: 0,
     yaw: Math.atan2((state.player?.x || 0) - safePos.x, (state.player?.z || 0) - safePos.z),
     tyaw: 0,
     hp: maxHp,
@@ -520,6 +605,11 @@ export function spawnTitan(kind, x, z, state, deps = {}, opts = null) {
     throwCd: 3.4 + Math.random() * 1.6,
     grabCd: 5.0 + Math.random() * 3.0,
     wireGrabCd: 3.2 + Math.random() * 2.5,
+    leapCd: 3.5 + Math.random() * 2.0,
+    spikeCd: 4.5 + Math.random() * 2.0,
+    napeGuardCd: 6.0 + Math.random() * 3.0,
+    napeGuarded: false,
+    napeGuardTimer: 0,
     partRegenTimer: 0,
     attackType: 'swipe',
     attackTargetY: 8.0,
@@ -706,6 +796,7 @@ export function syncTitansFromHostSnapshot(snapList, state, deps = {}) {
     }
 
     t.tx = s.x;
+    t.ty = s.y || 0;
     t.tz = s.z;
     t.vx = s.vx || 0;
     t.vz = s.vz || 0;
@@ -719,6 +810,7 @@ export function syncTitansFromHostSnapshot(snapList, state, deps = {}) {
     t.state = s.st;
     t.attackType = s.at || 'swipe';
     if (typeof s.ty === 'number') t.attackTargetY = s.ty;
+    t.napeGuarded = Boolean(s.ng);
     t.alive = Boolean(s.al);
     t.dissolve = s.ds || 0;
 
@@ -771,6 +863,15 @@ export function clearCombatEntities(state, scene) {
     if (b.mesh && scene) scene.remove(b.mesh);
   }
   state.boulders.length = 0;
+
+  if (Array.isArray(state.spikes)) {
+    for (let i = 0; i < state.spikes.length; i++) {
+      const spk = state.spikes[i];
+      if (spk.mesh && scene) scene.remove(spk.mesh);
+      if (spk.warnMesh && scene) scene.remove(spk.warnMesh);
+    }
+    state.spikes.length = 0;
+  }
 
   for (let i = 0; i < state.spears3D.length; i++) {
     const sp = state.spears3D[i];
@@ -860,6 +961,10 @@ function applyPartBreak(t, partKey, pos, state, deps) {
     t.state = 'kneel';
     t.stateTimer = 6.8;
     t.kneelTimer = 6.8;
+    t.napeGuarded = false;
+    t.napeGuardTimer = 0;
+    t.y = 0;
+    t.vy = 0;
     deps.ui?.addKillfeed?.(`⚔ ${t.name} 脚部破壊!! 膝をつかせた!`);
     deps.ui?.spawnOno?.('バキィッ!!', 'gold', 56, 44);
   } else if (partKey === 'arms') {
@@ -910,7 +1015,14 @@ function detonateThunderSpear(sp, state, deps) {
     hitAny = true;
     const falloff = THREE.MathUtils.clamp(1.15 - d / (blastRadius + t.radius + 2), 0.4, 1.0);
 
-    // Armored Colossus: Thunder Spear SHATTERS hardened armor!
+    // Armored / Warhammer Colossus: Thunder Spear SHATTERS hardened armor & Female crystal guard!
+    if (t.napeGuarded) {
+      t.napeGuarded = false;
+      t.napeGuardTimer = 0;
+      deps.ui?.showBanner?.('うなじ硬質化 粉砕!!', '雷槍で防御を砕いた!! 今だ、うなじを斬れ!!', 1600);
+      deps.ui?.addKillfeed?.(`💥 ${t.name} のうなじ硬質化ガードを雷槍で粉砕!!`);
+      deps.vfx?.spawnHitSparks?.(pos, 0x38e8ff, 26);
+    }
     if (t.parts.armor && !t.parts.armor.broken) {
       const armorDmg = Math.round(185 * dmgMul * falloff);
       t.parts.armor.hp = Math.max(0, t.parts.armor.hp - armorDmg);
@@ -1044,7 +1156,23 @@ function strikeTitanPart(t, partKey, hitPos, state, deps, options = {}) {
 
   // ---- NAPE HIT ----
   if (partKey === 'nape') {
-    // Check Armored Colossus intact armor (blades deflect!)
+    // Female Titan Crystal Nape Guard (shatter with Thunder Spear or break legs!)
+    if (t.napeGuarded) {
+      const chip = Math.max(4, Math.round(10 * atkMul * dullMul));
+      t.hp -= chip;
+      if (t.isBoss) deps.ui?.updateBossHUD?.(t);
+      deps.vfx?.spawnHitSparks?.(hitPos, 0x38e8ff, 24);
+      playSound(deps.audio, 'wireAnchor', 'slash');
+      deps.ui?.popDmg?.(hitPos, `硬質化ガード! ${chip}`, 'cyan', deps.camera);
+      deps.ui?.spawnOno?.('ガキン!!', 'cyan', 54, 38);
+      deps.ui?.addKillfeed?.('⚠ うなじ硬質化ガード中!! 脚部破壊か雷槍[2]で崩せ!!');
+      P.bladeDur = Math.max(0, P.bladeDur - 10);
+      state.screenShake = Math.max(state.screenShake, 0.25);
+      if (t.hp <= 0) killTitan(t, hitPos, state, deps);
+      return true;
+    }
+
+    // Check Armored / Warhammer Colossus intact armor (blades deflect!)
     if (t.parts.armor && !t.parts.armor.broken) {
       const chip = Math.max(5, Math.round(12 * atkMul * dullMul * Math.min(1.4, speedMul)));
       t.hp -= chip;
@@ -1747,6 +1875,49 @@ function spawnBoulder(t, P, state, deps, spreadYaw = 0, spreadPitch = 0) {
   deps.vfx?.spawnStompDust?.(handPos, 0.8);
 }
 
+/**
+ * Spawns a line/fan of Warhammer Titan white crystal spires erupting from the street!
+ */
+export function spawnCrystalSpikeLine(originX, originZ, dirX, dirZ, count, dmg, state, deps = {}) {
+  ensureProjectileAssets();
+  if (!Array.isArray(state.spikes)) state.spikes = [];
+  const len = Math.hypot(dirX, dirZ) || 1;
+  const nx = dirX / len;
+  const nz = dirZ / len;
+  for (let i = 0; i < count; i++) {
+    const stepDist = 11 + i * 9.5;
+    const sx = originX + nx * stepDist;
+    const sz = originZ + nz * stepDist;
+    if (Math.hypot(sx, sz) > CITY_R - 8) break;
+
+    const warnMesh = new THREE.Mesh(sharedSpikeWarnGeo, sharedSpikeWarnMat);
+    warnMesh.position.set(sx, 0.22, sz);
+    deps.scene?.add(warnMesh);
+
+    const mesh = new THREE.Mesh(sharedSpikeGeo, sharedSpikeMat);
+    mesh.position.set(sx, 0, sz);
+    mesh.scale.set(1.0, 0.05, 1.0);
+    mesh.visible = false;
+    mesh.castShadow = true;
+    deps.scene?.add(mesh);
+
+    state.spikes.push({
+      x: sx,
+      z: sz,
+      maxH: 15 + (i % 3) * 3.5,
+      r: 2.35,
+      dmg,
+      delay: 0.52 + i * 0.13,
+      eruptTimer: 0,
+      life: 2.4,
+      erupted: false,
+      hitPlayer: false,
+      mesh,
+      warnMesh,
+    });
+  }
+}
+
 export function updateCombatEntities(dt, rawDt, state, camera, deps = {}) {
   const P = state.player;
   const buildings = state.buildings || [];
@@ -1829,8 +2000,10 @@ export function updateCombatEntities(dt, rawDt, state, camera, deps = {}) {
     if (state.net?.role === 'guest') {
       const kPos = 1 - Math.exp(-15 * realDt);
       const targetX = t.tx !== undefined ? t.tx : t.x;
+      const targetY = t.ty !== undefined ? t.ty : (t.y || 0);
       const targetZ = t.tz !== undefined ? t.tz : t.z;
       t.x += (targetX - t.x) * kPos;
+      t.y = (t.y || 0) + (targetY - (t.y || 0)) * kPos;
       t.z += (targetZ - t.z) * kPos;
       const tYaw = t.tyaw !== undefined ? t.tyaw : t.yaw;
       const yDiff = Math.atan2(Math.sin(tYaw - t.yaw), Math.cos(tYaw - t.yaw));
@@ -1923,16 +2096,23 @@ export function updateCombatEntities(dt, rawDt, state, camera, deps = {}) {
     t.throwCd = Math.max(0, t.throwCd - simDt);
     t.grabCd = Math.max(0, (t.grabCd || 0) - simDt);
     t.wireGrabCd = Math.max(0, (t.wireGrabCd || 0) - simDt);
+    t.leapCd = Math.max(0, (t.leapCd || 0) - simDt);
+    t.spikeCd = Math.max(0, (t.spikeCd || 0) - simDt);
+    t.napeGuardCd = Math.max(0, (t.napeGuardCd || 0) - simDt);
+    if (t.napeGuarded) {
+      t.napeGuardTimer = Math.max(0, (t.napeGuardTimer || 0) - simDt);
+      if (t.napeGuardTimer <= 0) t.napeGuarded = false;
+    }
 
     // MMO Boss Phase 2 Enrage at 50% HP!
     if (t.isBoss && !t.enraged && t.hp <= t.maxHp * 0.5) {
       t.enraged = true;
       t.phase = 2;
-      t.speed *= 1.24;
+      t.speed *= 1.22;
       t.turnRate *= 1.24;
-      t.atkDmg = Math.round(t.atkDmg * 1.25);
-      // Armored Colossus hardens a fresh Phase 2 armor shell!
-      if (t.kind === 'armored' && t.maxArmorHp > 0) {
+      t.atkDmg = Math.round(t.atkDmg * 1.22);
+      // Armored & Warhammer Colossi harden a fresh Phase 2 armor shell!
+      if ((t.kind === 'armored' || t.kind === 'warhammer') && t.maxArmorHp > 0) {
         t.armorHp = Math.round(t.maxArmorHp * 0.65);
         t.armored = true;
         if (t.parts.armor) {
@@ -2070,6 +2250,65 @@ export function updateCombatEntities(dt, rawDt, state, camera, deps = {}) {
         t.kneelTimer = 0;
         t.state = t.seenPlayer ? 'chase' : 'patrol';
       }
+    } else if (t.state === 'leap_windup') {
+      // Jaw Titan coiled predator crouch before leaping skyward at the scout!
+      t.stateTimer -= simDt;
+      desiredYaw = Math.atan2(dxP, dzP);
+      if (distXZ < 72) {
+        state.nearDanger = true;
+        state.dangerText = '⚠ 顎の空中跳躍襲撃!! [SHIFT+方向] で横に回転回避!';
+      }
+      if (t.stateTimer <= 0) {
+        t.state = 'leap_attack';
+        t.attackType = 'air_swat';
+        t.attackHitDone = false;
+        const inv = 1 / (distXZ || 1);
+        const horizSpd = THREE.MathUtils.clamp(distXZ * 1.15, 22, 46);
+        t.leapVx = dxP * inv * horizSpd;
+        t.leapVz = dzP * inv * horizSpd;
+        t.vy = THREE.MathUtils.clamp(18 + (P.y - (t.y || 0)) * 0.58, 19, 34);
+        t.stateTimer = 1.65;
+        playSound(deps.audio, 'titanRoar', 'titanStomp');
+        deps.vfx?.spawnStompDust?.(new THREE.Vector3(t.x, 0.25, t.z), t.sc * 1.4);
+      }
+    } else if (t.state === 'leap_attack') {
+      t.stateTimer -= simDt;
+      t.x += (t.leapVx || 0) * simDt;
+      t.z += (t.leapVz || 0) * simDt;
+      t.vy = (t.vy || 0) - 34.0 * simDt;
+      t.y = (t.y || 0) + t.vy * simDt;
+
+      if (checkTitanAttackHit3D(t, P.x, P.y + 1.0, P.z, 6.2)) {
+        state.nearDanger = true;
+        state.dangerText = '⚠ 鉤爪ダイブ!! [SHIFT+方向] 回転回避!';
+      }
+      if (!t.attackHitDone && P.invuln <= 0 && !P.downed) {
+        if (checkTitanAttackHit3D(t, P.x, P.y + 1.0, P.z, 0.4)) {
+          t.attackHitDone = true;
+          damagePlayer(t.atkDmg * 1.12, state, deps);
+          const inv = 1 / (distXZ || 1);
+          P.vx = dxP * inv * 26;
+          P.vy = -24;
+          P.vz = dzP * inv * 26;
+          deps.ui?.spawnOno?.('引き裂き!!', 'red', 50, 34);
+        }
+      }
+      if (t.y <= 0 || t.stateTimer <= 0) {
+        t.y = 0;
+        t.vy = 0;
+        t.state = 'recover';
+        t.stateTimer = t.enraged ? 0.55 : 0.78;
+        t.leapCd = t.enraged ? 4.4 : 6.2;
+        deps.vfx?.spawnStompDust?.(new THREE.Vector3(t.x, 0.25, t.z), t.sc * 1.5);
+        playSound(deps.audio, 'titanStomp');
+      }
+    } else if (t.state === 'nape_guard') {
+      // Female Titan briefly locks down her nape with blue crystal — counter with Legs or Thunder Spear!
+      t.stateTimer -= simDt;
+      desiredYaw = Math.atan2(dxP, dzP);
+      if (t.stateTimer <= 0) {
+        t.state = 'chase';
+      }
     } else if (t.state === 'windup') {
       t.stateTimer -= simDt;
       desiredYaw = Math.atan2(dxP, dzP);
@@ -2080,12 +2319,20 @@ export function updateCombatEntities(dt, rawDt, state, camera, deps = {}) {
       const nearHandOrFoot =
         checkTitanAttackHit3D(t, P.x, P.y + 1.0, P.z, 7.5) ||
         (t.attackType !== 'stomp' &&
-          distXZ < t.atkRange * 1.45 &&
-          Math.abs((P.y + 1.0) - (t.attackTargetY ?? 8.0)) < Math.min(10.5, 4.2 * t.sc));
+          distXZ < t.atkRange * 1.55 &&
+          Math.abs((P.y + 1.0) - (t.attackTargetY ?? 8.0)) < Math.min(11.5, 4.4 * t.sc));
       if (nearHandOrFoot) {
         state.nearDanger = true;
         state.dangerText =
-          t.attackType === 'grab'
+          t.attackType === 'hammer_slam'
+            ? '⚠ 戦鎚叩きつけ＋結晶スパイク!! 空へ飛ぶか [SHIFT+方向]!'
+            : t.attackType === 'hammer_sweep'
+            ? '⚠ 巨大戦鎚の横薙ぎ!! [SHIFT+方向] でハンマーを避けろ!'
+            : t.attackType === 'roundhouse_kick'
+            ? '⚠ 硬質化ハイキック!! [SHIFT+方向] で蹴りを避けろ!'
+            : t.attackType === 'combo_punch'
+            ? '⚠ 硬質化格闘連打!! [SHIFT+方向] 回転回避!'
+            : t.attackType === 'grab'
             ? '⚠ 捕食掴みの手が迫る!! [SHIFT+方向] 回転回避!'
             : t.attackType === 'air_swat'
             ? '⚠ 手で叩き落とし!! [SHIFT+方向] で手を避けろ!'
@@ -2095,7 +2342,7 @@ export function updateCombatEntities(dt, rawDt, state, camera, deps = {}) {
       }
       if (t.stateTimer <= 0) {
         t.state = 'attack';
-        t.stateTimer = 0.48;
+        t.stateTimer = t.attackType === 'combo_punch' ? 0.62 : 0.48;
         t.attackHitDone = false;
         t.attackStompVfxDone = false;
         t.attackAllyHits = new Set();
@@ -2103,20 +2350,34 @@ export function updateCombatEntities(dt, rawDt, state, camera, deps = {}) {
       }
     } else if (t.state === 'attack') {
       t.stateTimer -= simDt;
-      // Only trigger Just Evade danger window when actually near the moving 3D hand/foot!
+      // Only trigger Just Evade danger window when actually near the moving 3D hand/foot/weapon!
       if (checkTitanAttackHit3D(t, P.x, P.y + 1.0, P.z, 6.2)) {
         state.nearDanger = true;
         state.dangerText =
           t.attackType === 'stomp'
             ? '⚠ 踏みつけ衝撃!! [SHIFT+方向] 回避!'
-            : '⚠ 巨人の手が来る!! [SHIFT+方向] で手を避けろ!';
+            : t.attackType === 'hammer_slam' || t.attackType === 'hammer_sweep'
+            ? '⚠ 戦鎚が来る!! [SHIFT+方向] 回転回避!'
+            : '⚠ 巨人の攻撃が来る!! [SHIFT+方向] で避けろ!';
       }
 
-      if (t.attackType === 'stomp' && !t.attackStompVfxDone && t.stateTimer <= 0.30) {
+      if ((t.attackType === 'stomp' || t.attackType === 'hammer_slam') && !t.attackStompVfxDone && t.stateTimer <= 0.30) {
         t.attackStompVfxDone = true;
         deps.vfx?.spawnStompDust?.(new THREE.Vector3(t.x, 0.2, t.z), t.sc * 1.55);
         playSound(deps.audio, 'titanStomp');
-        if (distXZ < 48) state.screenShake = Math.max(state.screenShake, 0.48 * (1 - distXZ / 48));
+        if (distXZ < 54) state.screenShake = Math.max(state.screenShake, 0.55 * (1 - distXZ / 54));
+        if (t.attackType === 'hammer_slam') {
+          // Warhammer Slam erupts a shockwave line of white crystal spires toward the player!
+          const spikeCount = t.enraged ? 6 : 4;
+          spawnCrystalSpikeLine(t.x, t.z, dxP, dzP, spikeCount, Math.round(t.atkDmg * 0.92), state, deps);
+          if (t.enraged) {
+            // Phase 2 spawns flanking side crystal lines too!
+            const cs = Math.cos(0.32), sn = Math.sin(0.32);
+            spawnCrystalSpikeLine(t.x, t.z, dxP * cs - dzP * sn, dxP * sn + dzP * cs, 4, Math.round(t.atkDmg * 0.85), state, deps);
+            spawnCrystalSpikeLine(t.x, t.z, dxP * cs + dzP * sn, -dxP * sn + dzP * cs, 4, Math.round(t.atkDmg * 0.85), state, deps);
+          }
+          deps.ui?.spawnOno?.('地砕き!!', 'cyan', 50, 32);
+        }
       }
 
       // Active 3D Physical Hand / Forearm / Foot Hitbox Window!
@@ -2219,11 +2480,68 @@ export function updateCombatEntities(dt, rawDt, state, camera, deps = {}) {
       const canMidAirSwat = !t.parts.arms?.broken && P.y >= 4.2 && P.y <= 15.8 * t.sc && distXZ <= t.atkRange * 1.30;
       const canCloseMelee = distXZ <= t.atkRange * 1.08 && P.y < 14.0 * t.sc;
 
-      if ((canMidAirSwat || canCloseMelee) && t.attackCd <= 0 && !P.hazard?.type) {
+      // Boss-specific signature AI triggers!
+      if (
+        t.kind === 'jaw' &&
+        !t.parts.legs?.broken &&
+        t.leapCd <= 0 &&
+        distXZ >= 16 &&
+        distXZ <= 68 &&
+        !P.hazard?.type
+      ) {
+        // Jaw Titan leaps skyward straight at airborne scouts!
+        t.state = 'leap_windup';
+        t.stateTimer = t.enraged ? 0.56 : 0.72;
+      } else if (
+        t.kind === 'female' &&
+        !t.napeGuarded &&
+        t.napeGuardCd <= 0 &&
+        !t.parts.arms?.broken &&
+        distXZ < 34 &&
+        P.y > 7.5 &&
+        Math.random() < 0.04
+      ) {
+        // Female Titan crystallizes her nape for 5.5s (break legs or fire Thunder Spear to shatter!)
+        t.napeGuarded = true;
+        t.napeGuardTimer = t.enraged ? 6.5 : 5.2;
+        t.napeGuardCd = t.enraged ? 13.0 : 17.0;
+        t.state = 'nape_guard';
+        t.stateTimer = 1.05;
+        deps.vfx?.spawnHitSparks?.(getPartWorldPos(t, 'nape'), 0x38e8ff, 20);
+        deps.ui?.addKillfeed?.('❄ 女型の格闘巨像がうなじを硬質化ガード！脚破壊か雷槍[2]で崩せ！');
+      } else if (
+        t.kind === 'warhammer' &&
+        !t.parts.arms?.broken &&
+        t.spikeCd <= 0 &&
+        distXZ >= 18 &&
+        distXZ <= 78 &&
+        !P.hazard?.type
+      ) {
+        // Warhammer Titan raises massive hammer to slam & erupt crystal spires!
+        t.state = 'windup';
+        t.attackType = 'hammer_slam';
+        t.attackTargetY = P.y + 1.2;
+        t.stateTimer = t.enraged ? 0.78 : 0.98;
+        t.spikeCd = t.enraged ? 5.2 : 7.4;
+      } else if ((canMidAirSwat || canCloseMelee) && t.attackCd <= 0 && !P.hazard?.type) {
         t.state = 'windup';
         t.attackTargetY = P.y + 1.2;
         const rRoll = Math.random();
-        if (!t.parts.arms?.broken && t.grabCd <= 0 && distXZ <= t.atkRange * 0.98 && P.y < 12.2 * t.sc && rRoll < (t.enraged ? 0.40 : 0.30)) {
+        if (t.kind === 'warhammer' && !t.parts.arms?.broken) {
+          t.attackType = rRoll < 0.52 ? 'hammer_sweep' : 'hammer_slam';
+          t.stateTimer = t.enraged ? 0.76 : 0.96;
+        } else if (t.kind === 'female' && !t.parts.arms?.broken) {
+          if (!t.parts.legs?.broken && rRoll < 0.48) {
+            t.attackType = 'roundhouse_kick';
+            t.stateTimer = t.enraged ? 0.60 : 0.76;
+          } else if (rRoll < 0.84) {
+            t.attackType = 'combo_punch';
+            t.stateTimer = t.enraged ? 0.56 : 0.72;
+          } else {
+            t.attackType = 'air_swat';
+            t.stateTimer = t.enraged ? 0.58 : 0.74;
+          }
+        } else if (!t.parts.arms?.broken && t.grabCd <= 0 && distXZ <= t.atkRange * 0.98 && P.y < 12.2 * t.sc && rRoll < (t.enraged ? 0.40 : 0.30)) {
           t.attackType = 'grab';
           t.stateTimer = t.enraged ? 0.74 : 0.92;
         } else if (canMidAirSwat && rRoll < 0.78) {
@@ -2231,7 +2549,7 @@ export function updateCombatEntities(dt, rawDt, state, camera, deps = {}) {
           t.stateTimer = t.enraged ? 0.66 : 0.84;
         } else {
           t.attackType = P.y < 4.5 ? 'stomp' : 'swipe';
-          t.stateTimer = t.enraged ? 0.68 : (t.kind === 'abnormal' ? 0.76 : 0.92);
+          t.stateTimer = t.enraged ? 0.68 : (t.kind === 'abnormal' || t.kind === 'jaw' ? 0.70 : 0.92);
         }
       } else if (
         t.kind === 'thrower' &&
@@ -2435,6 +2753,59 @@ export function updateCombatEntities(dt, rawDt, state, camera, deps = {}) {
       playSound(deps.audio, 'titanStomp');
       if (b.mesh && deps.scene) deps.scene.remove(b.mesh);
       state.boulders.splice(i, 1);
+    }
+  }
+
+  // 5b. Update Warhammer Titan White Crystal Spires (state.spikes)
+  if (Array.isArray(state.spikes) && state.spikes.length > 0) {
+    for (let i = state.spikes.length - 1; i >= 0; i--) {
+      const spk = state.spikes[i];
+      if (!spk.erupted) {
+        spk.delay -= simDt;
+        if (spk.warnMesh) {
+          spk.warnMesh.rotation.z += simDt * 3.5;
+          const sPulse = 0.85 + Math.sin(state.elapsedTime * 22) * 0.2;
+          spk.warnMesh.scale.setScalar(sPulse);
+        }
+        const dXZ = Math.hypot(P.x - spk.x, P.z - spk.z);
+        if (dXZ < spk.r + 4.5 && P.y < spk.maxH + 2) {
+          state.nearDanger = true;
+          state.dangerText = '⚠ 白亜結晶スパイク突き上げ!! 横へ回転回避か上空へ!';
+        }
+        if (spk.delay <= 0) {
+          spk.erupted = true;
+          if (spk.warnMesh && deps.scene) {
+            deps.scene.remove(spk.warnMesh);
+            spk.warnMesh = null;
+          }
+          if (spk.mesh) spk.mesh.visible = true;
+          deps.vfx?.spawnStompDust?.(new THREE.Vector3(spk.x, 0.2, spk.z), 0.95);
+          playSound(deps.audio, 'titanStomp', 'wireAnchor');
+        }
+      } else {
+        spk.eruptTimer += simDt;
+        spk.life -= simDt;
+        const rise = Math.min(1, spk.eruptTimer / 0.16);
+        const curH = Math.max(0.2, spk.maxH * rise);
+        if (spk.mesh) {
+          const shrink = spk.life < 0.35 ? Math.max(0.05, spk.life / 0.35) : 1.0;
+          spk.mesh.scale.set(shrink, curH * shrink, shrink);
+        }
+        // Hit player ONLY during rapid eruption surge if within the 3D crystal column!
+        if (!spk.hitPlayer && spk.eruptTimer <= 0.32 && P.invuln <= 0 && !P.downed) {
+          const dXZ = Math.hypot(P.x - spk.x, P.z - spk.z);
+          if (dXZ <= spk.r + 0.65 && P.y <= curH + 0.6) {
+            spk.hitPlayer = true;
+            damagePlayer(spk.dmg, state, deps);
+            P.vy = Math.max(P.vy, 19);
+            deps.ui?.spawnOno?.('貫通!!', 'cyan', 50, 34);
+          }
+        }
+        if (spk.life <= 0) {
+          if (spk.mesh && deps.scene) deps.scene.remove(spk.mesh);
+          state.spikes.splice(i, 1);
+        }
+      }
     }
   }
 
