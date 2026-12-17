@@ -646,8 +646,10 @@ export function updatePlayerPhysics(dt, rawDt, state, camera, audio, vfx) {
   P.slashCd = Math.max(0, P.slashCd - stepDt);
   P.slashAnim = Math.max(0, P.slashAnim - stepDt);
   P.dodgeCd = Math.max(0, P.dodgeCd - stepDt);
+  P.dodgeTimer = Math.max(0, (P.dodgeTimer || 0) - stepDt);
   P.spiralCd = Math.max(0, P.spiralCd - stepDt);
   P.flashCd = Math.max(0, P.flashCd - stepDt);
+  const overdrive = P.ultTimer > 0;
 
   // Track how long player stays wired directly onto a Titan (enables Titan wire-snatch counter!)
   const hookedTitan = (P.wireL.active && P.wireL.titan) || (P.wireR.active && P.wireR.titan);
@@ -657,7 +659,21 @@ export function updatePlayerPhysics(dt, rawDt, state, camera, audio, vfx) {
     P.wireOnTitanTime = 0;
   }
 
-  // Suspend normal flight while held in a Titan's fist (`grabbed`) or being yanked by wire (`wire_grabbed`)
+  // Suspend normal flight while player is DOWNED (waiting for online teammate revive) or GRABBED
+  if (P.downed) {
+    P.wireL.active = false;
+    P.wireR.active = false;
+    P.vx = 0;
+    P.vz = 0;
+    if (P.y > 0) {
+      P.vy -= 28 * stepDt;
+      P.y = Math.max(0, P.y + P.vy * stepDt);
+    } else {
+      P.vy = 0;
+      P.onGround = true;
+    }
+    return;
+  }
   if (P.hazard && P.hazard.type === 'grabbed') {
     P.wireL.active = false;
     P.wireR.active = false;
@@ -766,8 +782,11 @@ export function updatePlayerPhysics(dt, rawDt, state, camera, audio, vfx) {
         _anchorDir.copy(_toAnchor).divideScalar(dist);
         const gasActive = spaceHeld && P.gas > 0.2;
 
-        // Reel-in restLen smoothly (faster with Gas Boost or W)
-        const reelSpeed = (nWires === 2 ? 26 : 19) * (gasActive ? 1.5 : inFwd > 0 ? 1.15 : 0.45);
+        // Reel-in restLen smoothly (faster with Gas Boost, W, or V-key Overdrive!)
+        const reelSpeed =
+          (nWires === 2 ? 26 : 19) *
+          (gasActive ? 1.5 : inFwd > 0 ? 1.15 : 0.45) *
+          (overdrive ? 1.28 : 1.0);
         if (hasL) {
           P.wireL.restLen = Math.max(3.0, Math.min(P.wireL.restLen, dist + 1.0) - reelSpeed * stepDt);
         }
@@ -796,9 +815,9 @@ export function updatePlayerPhysics(dt, rawDt, state, camera, audio, vfx) {
           P.vz += _anchorDir.z * centPull;
         }
 
-        // Winch reel-in pull force (amplified 1.5x during Space Gas Boost!)
+        // Winch reel-in pull force (amplified during Space Gas Boost & V-key Overdrive!)
         const basePull = nWires === 2 ? PHYSICS.WIRE_PULL_DUAL : PHYSICS.WIRE_PULL_SINGLE;
-        const pullScale = (gasActive ? 1.5 : 1.0) * (inFwd < 0 ? 0.3 : 1.0);
+        const pullScale = (gasActive ? 1.5 : 1.0) * (inFwd < 0 ? 0.3 : 1.0) * (overdrive ? 1.18 : 1.0);
         const pull = basePull * pullScale * stepDt;
         P.vx += _anchorDir.x * pull;
         P.vy += _anchorDir.y * pull;
@@ -818,7 +837,12 @@ export function updatePlayerPhysics(dt, rawDt, state, camera, audio, vfx) {
           } else {
             _orbitRight.normalize();
           }
-          const latAccel = PHYSICS.SWING_LATERAL * (nWires === 2 ? 1.15 : 1.0) * inRight * stepDt;
+          const latAccel =
+            PHYSICS.SWING_LATERAL *
+            (nWires === 2 ? 1.15 : 1.0) *
+            (overdrive ? 1.2 : 1.0) *
+            inRight *
+            stepDt;
           P.vx += (_orbitRight.x * 0.78 + _rightXZ.x * 0.22) * latAccel;
           P.vz += (_orbitRight.z * 0.78 + _rightXZ.z * 0.22) * latAccel;
           // Slight lift during hard banking orbit
@@ -852,7 +876,8 @@ export function updatePlayerPhysics(dt, rawDt, state, camera, audio, vfx) {
 
       // Airborne or Wire-anchored Gas Boost!
       if (!P.onGround && P.gas > 0.2) {
-        P.gas = Math.max(0, P.gas - PHYSICS.GAS_DRAIN_RATE * stepDt);
+        const drainScale = overdrive ? 0.35 : 1.0;
+        P.gas = Math.max(0, P.gas - PHYSICS.GAS_DRAIN_RATE * drainScale * stepDt);
 
         // Accelerate along camera forward + subtle directional steer & lift
         _moveWish.copy(_camFwd);
@@ -860,7 +885,7 @@ export function updatePlayerPhysics(dt, rawDt, state, camera, audio, vfx) {
         _moveWish.y += 0.16;
         _moveWish.normalize();
 
-        const boost = PHYSICS.GAS_BOOST_ACCEL * stepDt;
+        const boost = PHYSICS.GAS_BOOST_ACCEL * (overdrive ? 1.45 : 1.0) * stepDt;
         P.vx += _moveWish.x * boost;
         P.vy += _moveWish.y * boost;
         P.vz += _moveWish.z * boost;
@@ -909,13 +934,13 @@ export function updatePlayerPhysics(dt, rawDt, state, camera, audio, vfx) {
         }
       }
 
-      // Light aerodynamic drag
-      const airDrag = Math.exp(-0.22 * stepDt);
+      // Light aerodynamic drag (reduced during aerial dodge roll for crisp evasion!)
+      const airDrag = Math.exp((P.dodgeTimer > 0 ? -0.06 : -0.22) * stepDt);
       P.vx *= airDrag;
       P.vz *= airDrag;
 
-      // Gravity (heavily reduced during wall running!)
-      const gravScale = P.wallRunning ? 0.22 : (nWires > 0 ? 0.88 : 1.0);
+      // Gravity (heavily reduced during wall running & mid-air dodge roll!)
+      const gravScale = P.dodgeTimer > 0 ? 0.32 : P.wallRunning ? 0.22 : (nWires > 0 ? 0.88 : 1.0);
       P.vy -= PHYSICS.GRAVITY * gravScale * stepDt;
       if (P.wallRunning && P.vy < -2.2) {
         P.vy = -2.2;
@@ -923,8 +948,12 @@ export function updatePlayerPhysics(dt, rawDt, state, camera, audio, vfx) {
     }
   }
 
-  // 5. Speed Cap
-  const maxSpd = P.spiralTimer > 0 || P.ultTimer > 0 ? PHYSICS.MAX_SPEED + 8 : PHYSICS.MAX_SPEED;
+  // 5. Speed Cap (V-key Overdrive unlocks supersonic 78 m/s = ~280 km/h ceiling!)
+  const maxSpd = overdrive
+    ? PHYSICS.MAX_SPEED + 16
+    : P.spiralTimer > 0
+      ? PHYSICS.MAX_SPEED + 8
+      : PHYSICS.MAX_SPEED;
   const spdSq = P.vx * P.vx + P.vy * P.vy + P.vz * P.vz;
   if (spdSq > maxSpd * maxSpd) {
     const scale = maxSpd / Math.sqrt(spdSq);

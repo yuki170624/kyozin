@@ -558,10 +558,12 @@ export function createScoutModel(scene, texLib = {}) {
     const totalSpd = Math.hypot(P.vx, P.vy, P.vz);
     const isWireActive = Boolean(P.wireL?.active || P.wireR?.active);
     const isAir = !P.onGround || isWireActive;
-    const isSpinning = Boolean((P.spiralTimer && P.spiralTimer > 0) || (P.ultTimer && P.ultTimer > 0));
+    const isOverdrive = Boolean(P.ultTimer && P.ultTimer > 0);
+    const isSpinning = Boolean(P.spiralTimer && P.spiralTimer > 0);
+    const isDodging = Boolean(P.dodgeTimer && P.dodgeTimer > 0);
 
     let targetYaw = P.yaw || 0;
-    if (hSpd > 2.5 && slashTimer <= 0 && !isSpinning) {
+    if (hSpd > 2.5 && slashTimer <= 0 && !isSpinning && !isDodging) {
       targetYaw = Math.atan2(-P.vx, -P.vz);
     }
     smoothYaw = dampAngle(smoothYaw, targetYaw, 13, safeDt);
@@ -598,14 +600,37 @@ export function createScoutModel(scene, texLib = {}) {
     smoothRoll += (targetRoll - smoothRoll) * dampK;
     bodyTilt.rotation.set(smoothPitch, 0, smoothRoll);
 
-    if (isSpinning) {
-      spinAngle += safeDt * (P.ultTimer > 0 ? 30.0 : 25.0);
+    if (isDodging) {
+      // Crisp 360-degree aerial barrel roll / front-back flip in chosen dodge direction!
+      const dur = Math.max(0.12, P.dodgeDuration || 0.38);
+      const p = THREE.MathUtils.clamp(1.0 - P.dodgeTimer / dur, 0, 1);
+      const spinEase = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) * 0.5;
+      const rollDir = P.dodgeRollDir || 0;
+      const flipDir = P.dodgeFlipDir || 0;
+      spinGroup.rotation.y *= Math.exp(-16 * safeDt);
+      if (rollDir !== 0 && flipDir === 0) {
+        spinGroup.rotation.z = -rollDir * spinEase * Math.PI * 2.0;
+        spinGroup.rotation.x *= Math.exp(-16 * safeDt);
+      } else if (flipDir !== 0 && rollDir === 0) {
+        spinGroup.rotation.x = -flipDir * spinEase * Math.PI * 2.0;
+        spinGroup.rotation.z *= Math.exp(-16 * safeDt);
+      } else if (rollDir !== 0 && flipDir !== 0) {
+        spinGroup.rotation.z = -rollDir * spinEase * Math.PI * 2.0;
+        spinGroup.rotation.x = -flipDir * spinEase * Math.PI * 1.4;
+      } else {
+        spinGroup.rotation.z = -spinEase * Math.PI * 2.0;
+      }
+      spinAngle = 0;
+    } else if (isSpinning) {
+      spinAngle += safeDt * 25.0;
       spinGroup.rotation.y = spinAngle;
       spinGroup.rotation.z = Math.sin(spinAngle * 0.5) * 0.22;
+      spinGroup.rotation.x *= Math.exp(-14 * safeDt);
     } else {
       spinAngle = dampAngle(spinAngle, 0, 14, safeDt);
       spinGroup.rotation.y = spinAngle;
       spinGroup.rotation.z *= Math.exp(-14 * safeDt);
+      spinGroup.rotation.x *= Math.exp(-14 * safeDt);
     }
 
     if (slashTimer > 0) slashTimer = Math.max(0, slashTimer - safeDt);
@@ -618,7 +643,14 @@ export function createScoutModel(scene, texLib = {}) {
     let legLX = 0, kneeLX = -0.06;
     let legRX = 0, kneeRX = -0.06;
 
-    if (isSpinning) {
+    if (isDodging) {
+      // Compact aerodynamic aerial tuck pose during barrel roll / flip!
+      torsoLeanX = -0.52;
+      armLX = 0.65; armLZ = -0.35; elbowLX = 1.25;
+      armRX = 0.65; armRZ = 0.35; elbowRX = 1.25;
+      legLX = 1.15; kneeLX = -1.75;
+      legRX = 0.95; kneeRX = -1.65;
+    } else if (isSpinning) {
       torsoLeanX = -0.32;
       armLX = 0.15; armLZ = -1.42; elbowLX = 0.15;
       armRX = 0.15; armRZ = 1.42; elbowRX = 0.15;
@@ -723,27 +755,38 @@ export function createScoutModel(scene, texLib = {}) {
     capeRoot.rotation.z += (capeSide - capeRoot.rotation.z) * poseLerp;
     capeLowerPivot.rotation.x = Math.sin(time * (7.5 + spdNorm * 18.0) - 0.9) * (0.08 + spdNorm * 0.28) + spdNorm * 0.22;
 
-    const glintTarget = isSpinning ? 2.6 : slashTimer > 0 ? 2.1 : 0.35 + Math.min(0.65, totalSpd * 0.015);
+    const glintTarget = isOverdrive
+      ? 2.8
+      : isSpinning
+        ? 2.4
+        : slashTimer > 0
+          ? 2.1
+          : 0.35 + Math.min(0.95, totalSpd * 0.018);
     bladeGlintMat.emissiveIntensity += (glintTarget - bladeGlintMat.emissiveIntensity) * poseLerp;
+    bladeGlintMat.emissive.setHex(isOverdrive ? 0xffd24a : 0x7adfff);
 
-    // Voxel Gas Boost Plume & Turbine Spin
+    // Voxel Gas Boost Plume & Turbine Spin (Overdrive = supercharged golden-cyan flame!)
     const isBoosting = !!(
       (state.keys && state.keys['Space'] && P.gas > 0.5 && (isAir || isWireActive)) ||
       isSpinning ||
+      isDodging ||
+      isOverdrive ||
       (isAir && totalSpd > 38)
     );
     boostBlend += ((isBoosting ? 1.0 : 0.0) - boostBlend) * (1 - Math.exp(-14 * safeDt));
-    turbineFan.rotation.z += safeDt * (4.0 + boostBlend * 42.0);
+    turbineFan.rotation.z += safeDt * (4.0 + boostBlend * (isOverdrive ? 68.0 : 42.0));
+    jetOuterMat.color.setHex(isOverdrive ? 0xffb830 : isDodging ? 0x5efce8 : 0x38d8ff);
     if (boostBlend > 0.04) {
       gasJetGroup.visible = true;
       const flicker = 0.85 + Math.sin(time * 55.0) * 0.15;
+      const odScale = isOverdrive ? 1.45 : isDodging ? 1.35 : 1.0;
       gasJetGroup.scale.set(
-        0.7 + boostBlend * 0.45,
-        0.7 + boostBlend * 0.45,
-        boostBlend * (0.9 + Math.min(0.65, totalSpd * 0.014)) * flicker
+        (0.7 + boostBlend * 0.45) * (isOverdrive ? 1.25 : 1.0),
+        (0.7 + boostBlend * 0.45) * (isOverdrive ? 1.25 : 1.0),
+        boostBlend * (0.9 + Math.min(0.65, totalSpd * 0.014)) * flicker * odScale
       );
-      jetOuterMat.opacity = 0.55 * boostBlend;
-      jetInnerMat.opacity = 0.90 * boostBlend;
+      jetOuterMat.opacity = 0.62 * boostBlend;
+      jetInnerMat.opacity = 0.94 * boostBlend;
     } else {
       gasJetGroup.visible = false;
     }

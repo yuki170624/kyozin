@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CITY_R, STAGE_DEFS, WEAPON_SPECS, SQUAD_ROSTER } from '../core/config.js';
+import { CITY_R, STAGE_DEFS, WEAPON_SPECS, SQUAD_ROSTER, getSpeedDamageMultiplier } from '../core/config.js';
 import { fmtTime } from './screens.js';
 
 const _projVec = new THREE.Vector3();
@@ -24,7 +24,8 @@ const VOXEL_CALLOUT_MAP = {
   '斬!!': '◇ SLASH',
   'ギュルルルッ!!': '◈ SPIRAL RUSH',
   '閃光!!': '✦ FLASH SIGNAL',
-  '蒼穹乱舞!!': '★ SKY TEMPEST',
+  '過給噴射!!': '★ OVERDRIVE',
+  '蒼穹乱舞!!': '★ OVERDRIVE',
   '見切った!!': '⚡ JUST EVADE',
   'ドォン!!': '⚠ TITAN IMPACT',
   '捕食危機!!': '⚠ GRABBED!!',
@@ -208,9 +209,10 @@ export function initHUD(handlers = {}) {
         </div>
         <div class="mission-row-mid">
           <div class="timer-chip"><span class="chip-lbl">TIME</span><span id="hud-timer">00:00.0</span></div>
+          <span id="hud-net-badge" class="hud-net-badge hidden">ROOM ----</span>
           <span class="hud-key-hint">[ESC] ﾒﾆｭｰ</span>
         </div>
-        <div class="squad-hud-list">${squadRowsHtml}</div>
+        <div id="squad-hud-list" class="squad-hud-list">${squadRowsHtml}</div>
       </div>
     </div>
 
@@ -296,7 +298,7 @@ export function initHUD(handlers = {}) {
     </div>
 
     <!-- Center-Bottom Voxel Alerts, Hazard Struggle Panel & Proximity Revive Bar -->
-    <div id="danger-alert">⚠ 危険 [SHIFT] ジャスト回避!</div>
+    <div id="danger-alert">⚠ 危険 [SHIFT+方向] 回転回避!</div>
     <div id="resupply-alert">✦ 補給完了 ガス・刃・雷槍 全回復</div>
 
     <div id="hazard-panel" class="hidden">
@@ -334,7 +336,7 @@ export function initHUD(handlers = {}) {
         <div class="plate-inner hp-inner">
           <div class="gauge-head">
             <span class="gauge-lbl">VITALITY</span>
-            <span class="gauge-nums"><b id="hp-val">150</b> / <span id="hp-max">150</span></span>
+            <span class="gauge-nums"><b id="hp-val">180</b> / <span id="hp-max">180</span></span>
           </div>
           <div class="hp-track"><div id="hp-bar-fill" class="hp-fill"></div></div>
         </div>
@@ -359,7 +361,7 @@ export function initHUD(handlers = {}) {
         <button id="skill-ult" class="skill-btn ult-skill" type="button" data-skill="ult">
           <div id="cd-ult" class="skill-cd-mask"></div>
           <span class="sk-key">V</span>
-          <span class="sk-name">蒼穹乱舞</span>
+          <span class="sk-name">過給噴射</span>
           <span id="cd-txt-ult" class="sk-cd-txt">0%</span>
         </button>
       </div>
@@ -415,7 +417,7 @@ export function initHUD(handlers = {}) {
 
         <div class="gear-row ult-row">
           <div class="gauge-head">
-            <span class="gauge-lbl crimson">SKY TEMPEST</span>
+            <span class="gauge-lbl crimson">OVERDRIVE</span>
             <span id="ult-val" class="gauge-nums">0%</span>
           </div>
           <div class="ult-track"><div id="ult-bar-fill" class="ult-fill"></div></div>
@@ -427,6 +429,8 @@ export function initHUD(handlers = {}) {
   els.missionName = document.getElementById('hud-mission-name');
   els.remTitans = document.getElementById('hud-rem-titans');
   els.timer = document.getElementById('hud-timer');
+  els.netBadge = document.getElementById('hud-net-badge');
+  els.squadList = document.getElementById('squad-hud-list');
   els.squadRows = SQUAD_ROSTER.map((_, i) => document.getElementById(`sq-row-${i}`));
   els.squadStats = SQUAD_ROSTER.map((_, i) => document.getElementById(`sq-stat-${i}`));
   els.squadHps = SQUAD_ROSTER.map((_, i) => document.getElementById(`sq-hp-${i}`));
@@ -639,6 +643,28 @@ function drawVoxelRadar(state) {
     }
   }
 
+  // Remote Online Human Players on VOX-RADAR!
+  if (state.net?.active && state.remotePlayers?.size > 0) {
+    state.remotePlayers.forEach((rp) => {
+      const dx = rp.x - px;
+      const dz = rp.z - pz;
+      const rgt = dx * cosY - dz * sinY;
+      const fwd = -dx * sinY - dz * cosY;
+      const rx = Math.round(Math.max(cx - maxBox, Math.min(cx + maxBox, cx + rgt * scale)));
+      const ry = Math.round(Math.max(cy - maxBox, Math.min(cy + maxBox, cy - fwd * scale)));
+      if (rp.downed) {
+        ctx.fillStyle = pulseCross ? '#30e88e' : '#f7c948';
+        ctx.fillRect(rx - 1, ry - 4, 2, 8);
+        ctx.fillRect(rx - 4, ry - 1, 8, 2);
+      } else {
+        ctx.fillStyle = '#070a0f';
+        ctx.fillRect(rx - 4, ry - 4, 8, 8);
+        ctx.fillStyle = `#${(rp.color || 0xf7c948).toString(16).padStart(6, '0')}`;
+        ctx.fillRect(rx - 3, ry - 3, 6, 6);
+      }
+    });
+  }
+
   // Titans & Towering Boss Colossi
   const lockedTitan = state.lockState?.active ? state.lockState.titan : null;
   const titans = state.titans;
@@ -722,17 +748,50 @@ export function updateHUD(state, spdKmh, camera) {
   setTextIfChanged(els.remTitans, 'remText', `残存 ${aliveCount}体`);
   setTextIfChanged(els.timer, 'timerText', fmtTime(state.missionTime));
 
-  // Live Squad Ally Statuses, HP Bars & 3D Revive Markers
-  const allies = state.allies || [];
+  // Online Room Badge & Live Online Roster Sync (when in Multiplayer room!)
+  if (els.netBadge) {
+    const isOnline = Boolean(state.net?.active);
+    els.netBadge.classList.toggle('hidden', !isOnline);
+    if (isOnline) {
+      const pingStr = state.net.role === 'guest' && state.net.pingMs > 0 ? ` ${state.net.pingMs}ms` : '';
+      const txt = `ROOM:${state.net.roomCode} (${state.net.playerCount}P x${state.net.bossScaleMul.toFixed(2)})${pingStr}`;
+      if (els.netBadge.textContent !== txt) els.netBadge.textContent = txt;
+    }
+  }
+
+  // Live Squad Ally / Online Player Statuses, HP Bars & 3D Revive Markers
+  const allies = state.net?.active && (state.net.peers?.length || 0) > 1
+    ? state.net.peers
+        .filter((p) => p.id !== state.net.myId)
+        .slice(0, 3)
+        .map((p) => {
+          const rp = state.remotePlayers.get(p.id);
+          return {
+            name: p.name,
+            hp: rp ? rp.hp : p.hp ?? 180,
+            maxHp: rp ? rp.maxHp : p.maxHp ?? 180,
+            downed: rp ? rp.downed : Boolean(p.downed),
+            x: rp ? rp.x : 0,
+            y: rp ? rp.y : 0,
+            z: rp ? rp.z : 0,
+            statusLabel: (rp ? rp.downed : p.downed) ? '戦闘不能(要蘇生)' : 'オンライン共闘',
+          };
+        })
+    : state.allies || [];
   for (let i = 0; i < els.squadStats.length; i++) {
     const al = allies[i];
+    if (els.squadRows?.[i]) {
+      els.squadRows[i].classList.toggle('hidden', !al);
+      els.squadRows[i].classList.toggle('downed', Boolean(al?.downed));
+      const nameSpan = els.squadRows[i].querySelector('.sq-name');
+      if (nameSpan && al?.name && nameSpan.textContent !== al.name) {
+        nameSpan.textContent = al.name;
+      }
+    }
     const lbl = al?.statusLabel || '待機';
     if (uiCache.allyStatuses[i] !== lbl && els.squadStats[i]) {
       uiCache.allyStatuses[i] = lbl;
       els.squadStats[i].textContent = lbl;
-    }
-    if (els.squadRows?.[i]) {
-      els.squadRows[i].classList.toggle('downed', Boolean(al?.downed));
     }
     if (els.squadHps?.[i] && al) {
       const hpPct = al.downed ? 0 : Math.max(0, Math.min(100, Math.round((al.hp / Math.max(1, al.maxHp)) * 100)));
@@ -763,16 +822,16 @@ export function updateHUD(state, spdKmh, camera) {
   // Airspeedometer & Dynamic Slash Multiplier
   const speedInt = Math.round(spdKmh);
   setTextIfChanged(els.speed, 'speedInt', speedInt);
-  const spdPct = Math.min(100, Math.round((spdKmh / 215) * 100));
+  const spdPct = Math.min(100, Math.round((spdKmh / 260) * 100));
   setWidthIfChanged(els.speedBar, 'spdW', `${spdPct}%`);
 
-  const slashMul = Math.min(4.5, 1.0 + Math.max(0, spdKmh - 20) / 55);
+  const slashMul = getSpeedDamageMultiplier(spdKmh);
   const atkTxt = `斬撃 x${slashMul.toFixed(1)}`;
   if (uiCache.atkMulText !== atkTxt) {
     uiCache.atkMulText = atkTxt;
     els.atkMul.textContent = atkTxt;
-    els.atkMul.classList.toggle('tier-high', slashMul >= 2.2 && slashMul < 3.4);
-    els.atkMul.classList.toggle('tier-max', slashMul >= 3.4);
+    els.atkMul.classList.toggle('tier-high', slashMul >= 1.5 && slashMul < 2.6);
+    els.atkMul.classList.toggle('tier-max', slashMul >= 2.6);
   }
 
   if (els.speedlines) {
@@ -828,7 +887,7 @@ export function updateHUD(state, spdKmh, camera) {
 
   // Skill Cooldowns
   const spiralCd = Math.max(0, P.spiralCd || 0);
-  const spiralH = `${Math.round(Math.min(100, (spiralCd / 5.5) * 100))}%`;
+  const spiralH = `${Math.round(Math.min(100, (spiralCd / 6.5) * 100))}%`;
   if (uiCache.spiralH !== spiralH) {
     uiCache.spiralH = spiralH;
     els.cdSpiral.style.height = spiralH;
@@ -846,12 +905,16 @@ export function updateHUD(state, spdKmh, camera) {
   els.skillFlash.classList.toggle('ready', flashCd <= 0.05);
 
   const ultReady = ultPct >= 100;
-  const ultH = `${Math.round(100 - ultPct)}%`;
+  const ultH = P.ultTimer > 0 ? `${Math.round((1 - P.ultTimer / 7.5) * 100)}%` : `${Math.round(100 - ultPct)}%`;
   if (uiCache.ultH !== ultH) {
     uiCache.ultH = ultH;
     els.cdUlt.style.height = ultH;
   }
-  setTextIfChanged(els.cdTxtUlt, 'ultCdTxt', P.ultTimer > 0 ? 'ACTIVE' : ultReady ? 'READY' : `${ultFloor}%`);
+  setTextIfChanged(
+    els.cdTxtUlt,
+    'ultCdTxt',
+    P.ultTimer > 0 ? `${P.ultTimer.toFixed(1)}s` : ultReady ? 'READY' : `${ultFloor}%`
+  );
   els.skillUlt.classList.toggle('ready', ultReady || P.ultTimer > 0);
 
   if (P.weapon !== lastWeaponIdx || P.spears !== lastSpearCount) {

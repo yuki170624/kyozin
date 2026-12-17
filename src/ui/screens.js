@@ -1,4 +1,4 @@
-import { STAGE_DEFS, SQUAD_ROSTER } from '../core/config.js';
+import { STAGE_DEFS, SQUAD_ROSTER, MAX_ONLINE_PLAYERS, getBossScaleForPlayers } from '../core/config.js';
 
 let cachedHandlers = {};
 let currentResultNextStage = 1;
@@ -69,10 +69,16 @@ export function initScreens(handlers = {}) {
           </div>
 
           <div class="title-cta-stack">
-            <button id="btn-title-start" class="btn-cta-primary" type="button">
-              <span class="btn-cta-main">分隊出撃する!!</span>
-              <span class="btn-cta-sub">LAUNCH SQUAD RAID</span>
-            </button>
+            <div class="title-cta-row">
+              <button id="btn-title-start" class="btn-cta-primary" type="button">
+                <span class="btn-cta-main">分隊出撃する!!</span>
+                <span class="btn-cta-sub">SOLO + AI SQUAD</span>
+              </button>
+              <button id="btn-title-online" class="btn-cta-online" type="button">
+                <span class="btn-cta-main">オンライン協力</span>
+                <span class="btn-cta-sub">MAX 8P // ROOM CODE</span>
+              </button>
+            </div>
 
             <div class="title-sec-row">
               <button id="btn-title-help" class="btn-skew" type="button">操作ガイド [H]</button>
@@ -92,14 +98,14 @@ export function initScreens(handlers = {}) {
             <div class="ctrl-list">
               <div class="ctrl-row"><kbd>右クリック / Q・E</kbd><span>ワイヤー射出（両手/左右）</span></div>
               <div class="ctrl-row"><kbd>SPACE</kbd><span>ガス噴射ブースト</span></div>
-              <div class="ctrl-row"><kbd>左クリック</kbd><span>超高速斬撃 / 雷槍</span></div>
-              <div class="ctrl-row"><kbd>SHIFT</kbd><span>空中ジャスト回避</span></div>
+              <div class="ctrl-row"><kbd>左クリック</kbd><span>高速斬撃 / 雷槍（速度で威力増大）</span></div>
+              <div class="ctrl-row"><kbd>SHIFT + WASD</kbd><span>空中回転回避（指定方向へロール）</span></div>
               <div class="ctrl-row"><kbd>TAB</kbd><span>部位ロックオン切替</span></div>
-              <div class="ctrl-row"><kbd>F / C / V</kbd><span>回転突撃 / 閃光弾 / 奥義</span></div>
+              <div class="ctrl-row"><kbd>F / C / V</kbd><span>回転突撃 / 閃光弾 / 過給噴射</span></div>
               <div class="ctrl-row"><kbd>1・2・3 / R</kbd><span>兵装切替 / ブレード換装</span></div>
             </div>
             <div class="ctrl-tip">
-              <span>CO-OP</span> 仲間と連携して装甲や脚を砕き、背後から高速でうなじを斬れ!
+              <span>TIP</span> <b>スピードを乗せるほど斬撃威力が激増!</b> 巨人の手は [SHIFT+方向] の回転回避でかわし、超高速で斬り抜けろ!
             </div>
           </div>
         </aside>
@@ -108,6 +114,9 @@ export function initScreens(handlers = {}) {
 
     document.getElementById('btn-title-start')?.addEventListener('click', () => {
       cachedHandlers.onStartGame?.();
+    });
+    document.getElementById('btn-title-online')?.addEventListener('click', () => {
+      cachedHandlers.onOpenOnline?.();
     });
     document.getElementById('btn-title-help')?.addEventListener('click', () => {
       document.getElementById('title-controls-drawer')?.classList.toggle('hidden');
@@ -189,7 +198,13 @@ export function initScreens(handlers = {}) {
     });
   }
 
-  // 4. Result Modal (Pure Squad Raid Summary — No Level/Materials!)
+  // 4. Online 8-Player Lobby Modal shell
+  const onlineEl = document.getElementById('online-modal');
+  if (onlineEl) {
+    onlineEl.innerHTML = `<div class="modal-card online-card"><div id="online-content"></div></div>`;
+  }
+
+  // 5. Result Modal (Pure Squad Raid Summary — No Level/Materials!)
   const resultEl = document.getElementById('result-modal');
   if (resultEl) {
     resultEl.innerHTML = `
@@ -262,6 +277,188 @@ export function showLockPrompt(show) {
   const el = document.getElementById('lock-prompt');
   if (!el) return;
   el.classList.toggle('hidden', !show);
+}
+
+export function showOnlineModal(show, state, handlers = cachedHandlers) {
+  const el = document.getElementById('online-modal');
+  if (!el) return;
+  if (show && state) renderOnlineModal(state, handlers);
+  el.classList.toggle('hidden', !show);
+}
+
+export function renderOnlineModal(state, handlers = cachedHandlers) {
+  const box = document.getElementById('online-content');
+  if (!box || !state) return;
+
+  const net = state.net;
+  const stDef = STAGE_DEFS[(state.selectedStage || 1) - 1] || STAGE_DEFS[0];
+  const pCount = net.active ? Math.max(1, net.peers.length) : 1;
+  const sc = getBossScaleForPlayers(pCount);
+  const baseBossHp = (stDef.bosses || []).reduce((acc, b) => acc + (b.hp || 0), 0);
+  const scaledBossHp = Math.round(baseBossHp * sc.hpMul);
+
+  const stageBtnsHtml = STAGE_DEFS.map(
+    (s) => `
+    <button class="online-raid-chip ${s.id === state.selectedStage ? 'selected' : ''}" type="button" data-stage="${s.id}" ${net.role === 'guest' ? 'disabled' : ''}>
+      <span>${s.code}</span>
+      <b>${s.name}</b>
+    </button>
+  `
+  ).join('');
+
+  const slotsHtml = [];
+  for (let i = 0; i < MAX_ONLINE_PLAYERS; i++) {
+    const p = net.peers[i];
+    if (p) {
+      const colHex = `#${(p.color || 0x2ad4ff).toString(16).padStart(6, '0')}`;
+      slotsHtml.push(`
+        <div class="lobby-slot filled ${p.id === net.myId ? 'is-me' : ''}">
+          <i class="sq-dot" style="background:${colHex}"></i>
+          <span class="ls-name">${p.name}</span>
+          <span class="ls-badge ${p.isHost ? 'host' : ''}">${p.isHost ? 'HOST' : 'READY'}</span>
+        </div>
+      `);
+    } else {
+      slotsHtml.push(`
+        <div class="lobby-slot empty">
+          <span class="ls-num">P${i + 1}</span>
+          <span class="ls-empty-txt">参加待ち...</span>
+        </div>
+      `);
+    }
+  }
+
+  box.innerHTML = `
+    <div class="modal-header">
+      <div>
+        <div class="modal-eyebrow">ONLINE CO-OP LOBBY // 35Hz HIGH-BANDWIDTH SYNC</div>
+        <h2 class="modal-title">オンライン協力レイド (最大${MAX_ONLINE_PLAYERS}人)</h2>
+      </div>
+      <button id="btn-online-close" class="btn-skew" type="button">閉じる</button>
+    </div>
+
+    <div class="online-name-row">
+      <label for="input-callsign">プレイヤー名</label>
+      <input id="input-callsign" class="vox-input" type="text" maxlength="12" value="${net.myName || ''}" placeholder="兵士名を入力" />
+      <span class="online-status-pill ${net.active ? 'connected' : ''}">${net.status}</span>
+    </div>
+
+    ${
+      !net.active
+        ? `
+      <div class="online-entry-grid">
+        <div class="online-entry-card">
+          <div class="oe-title">部屋を作成する (HOST)</div>
+          <p class="oe-desc">4文字の部屋コードを発行します。コードを友達に共有するだけで最大8人で同時出撃できます。</p>
+          <button id="btn-create-room" class="btn-cta-primary compact" type="button">
+            <span class="btn-cta-main">部屋コードを発行</span>
+            <span class="btn-cta-sub">CREATE ROOM</span>
+          </button>
+        </div>
+
+        <div class="online-entry-card">
+          <div class="oe-title">部屋コードで参加 (GUEST)</div>
+          <p class="oe-desc">ホストから共有された4文字の部屋コードを入力して参加します。</p>
+          <div class="join-input-row">
+            <input id="input-room-code" class="vox-input code-input" type="text" maxlength="6" placeholder="例: A7K9" />
+            <button id="btn-join-room" class="btn-skew btn-cyan" type="button">参加する</button>
+          </div>
+        </div>
+      </div>
+      `
+        : `
+      <div class="room-code-banner">
+        <div class="rc-left">
+          <span class="rc-lbl">ROOM CODE</span>
+          <b id="room-code-display" class="rc-val">${net.roomCode}</b>
+        </div>
+        <div class="rc-actions">
+          <button id="btn-copy-code" class="btn-skew btn-gold" type="button">コードをコピー</button>
+          <button id="btn-copy-url" class="btn-skew btn-cyan" type="button">招待URLをコピー</button>
+          <button id="btn-leave-room" class="btn-skew btn-danger" type="button">退室</button>
+        </div>
+      </div>
+
+      <div class="online-scale-bar">
+        <div class="os-left">
+          <span class="os-lbl">人数バランス自動調整</span>
+          <b class="os-val">現在 ${pCount} / ${MAX_ONLINE_PLAYERS}人 → ボスHP倍率 x${sc.hpMul.toFixed(2)}</b>
+        </div>
+        <div class="os-right">対象総HP: <b>${scaledBossHp.toLocaleString()}</b> / 同期: <b>${net.syncHz}Hz</b></div>
+      </div>
+
+      <div class="online-raid-row">${stageBtnsHtml}</div>
+
+      <div class="lobby-roster-grid">${slotsHtml.join('')}</div>
+
+      <div class="online-footer">
+        ${
+          net.role === 'host'
+            ? `
+          <button id="btn-host-launch" class="btn-cta-primary compact" type="button">
+            <span class="btn-cta-main">全員でレイド出撃!! (${pCount}人)</span>
+            <span class="btn-cta-sub">LAUNCH ONLINE RAID</span>
+          </button>
+          `
+            : `<div class="guest-wait-msg">ホストの出撃を待機中... (出撃すると自動で戦場へ移動します)</div>`
+        }
+      </div>
+      `
+    }
+  `;
+
+  document.getElementById('btn-online-close')?.addEventListener('click', () => {
+    showOnlineModal(false);
+  });
+
+  const nameInput = document.getElementById('input-callsign');
+  nameInput?.addEventListener('change', () => {
+    handlers.onSetCallsign?.(nameInput.value);
+  });
+
+  document.getElementById('btn-create-room')?.addEventListener('click', () => {
+    if (nameInput) handlers.onSetCallsign?.(nameInput.value);
+    handlers.onCreateRoom?.();
+  });
+
+  const codeInput = document.getElementById('input-room-code');
+  document.getElementById('btn-join-room')?.addEventListener('click', () => {
+    if (nameInput) handlers.onSetCallsign?.(nameInput.value);
+    handlers.onJoinRoom?.(codeInput?.value || '');
+  });
+  codeInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      if (nameInput) handlers.onSetCallsign?.(nameInput.value);
+      handlers.onJoinRoom?.(codeInput.value);
+    }
+  });
+
+  document.getElementById('btn-copy-code')?.addEventListener('click', (e) => {
+    try { navigator.clipboard?.writeText(net.roomCode); } catch (_) {}
+    e.currentTarget.textContent = 'コピー完了!';
+  });
+
+  document.getElementById('btn-copy-url')?.addEventListener('click', (e) => {
+    const u = new URL(window.location.href);
+    u.searchParams.set('room', net.roomCode);
+    try { navigator.clipboard?.writeText(u.toString()); } catch (_) {}
+    e.currentTarget.textContent = 'URLコピー完了!';
+  });
+
+  document.getElementById('btn-leave-room')?.addEventListener('click', () => {
+    handlers.onDisconnectRoom?.();
+  });
+
+  document.getElementById('btn-host-launch')?.addEventListener('click', () => {
+    handlers.onHostLaunchRaid?.();
+  });
+
+  box.querySelectorAll('.online-raid-chip').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const st = Number(btn.getAttribute('data-stage'));
+      if (st) handlers.onSelectStage?.(st);
+    });
+  });
 }
 
 export function showResultModal(victory, rank, state) {

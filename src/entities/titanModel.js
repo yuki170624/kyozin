@@ -434,6 +434,15 @@ export function createTitanRig(kind = 'normal', sc = 1.0, texLib = {}, shaders =
     addArmorBlock(1.24, 0.48, 0.36, jawPivot, 0, -0.36, 0.92);
   }
 
+  const handHazardMat = new THREE.MeshBasicMaterial({
+    color: 0xff2838,
+    transparent: true,
+    opacity: 0.0,
+    wireframe: false,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+
   // ARTICULATED VOXEL ARMS
   function buildArm(side) {
     const shoulderPivot = new THREE.Group();
@@ -480,7 +489,13 @@ export function createTitanRig(kind = 'normal', sc = 1.0, texLib = {}, shaders =
     mergedHand.castShadow = true;
     handGroup.add(mergedHand);
 
-    return { shoulderPivot, elbowPivot, forearmGroup, stump };
+    // 3D Voxel Danger Glow around each Titan Hand so players can read & dodge the actual hand!
+    const handDangerBox = new THREE.Mesh(new THREE.BoxGeometry(1.45, 1.65, 1.45), handHazardMat);
+    handDangerBox.position.set(0, -0.55, 0);
+    handDangerBox.visible = false;
+    handGroup.add(handDangerBox);
+
+    return { shoulderPivot, elbowPivot, forearmGroup, handGroup, handDangerBox, stump };
   }
 
   const armL = buildArm(-1);
@@ -530,7 +545,7 @@ export function createTitanRig(kind = 'normal', sc = 1.0, texLib = {}, shaders =
     mergedFoot.receiveShadow = true;
     footGroup.add(mergedFoot);
 
-    return { hipPivot, kneePivot, tendonMesh };
+    return { hipPivot, kneePivot, tendonMesh, footGroup };
   }
 
   const legL = buildLeg(-1, tendonMatL);
@@ -681,14 +696,36 @@ export function createTitanRig(kind = 'normal', sc = 1.0, texLib = {}, shaders =
       if (isArmored) armorMat.emissive.copy(baseArmorEmissive);
     }
 
-    if (isWindup && !isDying) {
+    const isStomp = titanData.attackType === 'stomp';
+    const isHandStrike =
+      (isWindup || isAttack) &&
+      !isDying &&
+      !armsBroken &&
+      (titanData.attackType === 'swipe' ||
+        titanData.attackType === 'air_swat' ||
+        titanData.attackType === 'grab');
+
+    // Ground telegraph ring ONLY shows for ground Stomp (so players know aerial hand attacks must be dodged by avoiding the 3D hands!)
+    if (isWindup && !isDying && isStomp) {
       warnRing.visible = true;
       const pulse = 0.82 + 0.18 * Math.sin(time * 18.0);
-      warnOuterMat.opacity = 0.55 + 0.35 * pulse;
-      warnInnerMat.opacity = 0.16 + 0.16 * pulse;
-      warnRing.rotation.z = time * 1.2;
+      warnOuterMat.opacity = 0.58 + 0.34 * pulse;
+      warnInnerMat.opacity = 0.18 + 0.16 * pulse;
+      warnRing.rotation.z = time * 1.4;
     } else {
       warnRing.visible = false;
+    }
+
+    // 3D Hand Danger Aura glows brightly during hand windup & active swing!
+    if (isHandStrike) {
+      const pulse = 0.5 + 0.5 * Math.sin(time * 24.0);
+      handHazardMat.color.setHex(titanData.attackType === 'grab' ? 0xff9911 : 0xff2438);
+      handHazardMat.opacity = isAttack ? 0.55 : 0.22 + pulse * 0.24;
+      armR.handDangerBox.visible = true;
+      armL.handDangerBox.visible = titanData.attackType !== 'grab';
+    } else {
+      armR.handDangerBox.visible = false;
+      armL.handDangerBox.visible = false;
     }
 
     const strideRate = isAbnormal ? 7.4 : isArmored ? 4.4 : isThrower ? 3.8 : 4.2;
@@ -762,37 +799,86 @@ export function createTitanRig(kind = 'normal', sc = 1.0, texLib = {}, shaders =
       rShX = -2.65; rShZ = 0.35; rElbX = -0.35;
       lShX = -1.45; lShZ = -0.45; lElbX = -0.65;
     } else if (isWindup) {
+      // Aim arm elevation dynamically toward target height so hands visibly telegraph where they'll swat!
+      const tgtNormY =
+        typeof titanData.attackTargetY === 'number'
+          ? THREE.MathUtils.clamp((titanData.attackTargetY - (titanData.y || 0)) / (12.5 * sc), 0.1, 1.35)
+          : 0.7;
       targetBodyY = 5.75 * sc;
-      targetTorsoX = -0.22;
-      targetTorsoY = titanData.attackType === 'air_swat' ? -0.78 : -0.45;
+      targetTorsoX = isStomp ? -0.10 : -0.22;
+      targetTorsoY = isStomp ? -0.18 : titanData.attackType === 'air_swat' ? -0.88 : -0.58;
       targetJawX = titanData.attackType === 'grab' ? 0.85 : 0.66;
       targetHeadX = -0.18;
-      if (titanData.attackType === 'air_swat') {
-        lShX = -1.85; lShZ = -1.25; lElbX = -0.25;
-        rShX = -2.25; rShZ = 1.15; rElbX = -0.25;
+      if (isStomp) {
+        // Lift right leg high for unmistakable ground stomp telegraph!
+        lHipX = 0.12; lKneeX = 0.22;
+        rHipX = -1.25; rKneeX = 1.45;
+        lShX = -0.55; lShZ = -0.65; lElbX = -0.45;
+        rShX = -0.55; rShZ = 0.65; rElbX = -0.45;
+      } else if (titanData.attackType === 'air_swat') {
+        // Cock right arm wide and high to swat airborne scouts out of the sky!
+        const aimLift = 1.35 + tgtNormY * 1.05;
+        lShX = -1.45; lShZ = -1.15; lElbX = -0.22;
+        rShX = -aimLift; rShZ = 1.32; rElbX = -0.18;
+        lHipX = -0.22; lKneeX = 0.35;
+        rHipX = 0.18; rKneeX = 0.22;
       } else if (titanData.attackType === 'grab') {
-        lShX = -1.15; lShZ = -0.55; lElbX = -0.45;
-        rShX = -1.65; rShZ = 0.45; rElbX = -0.35;
+        const aimLift = 1.15 + tgtNormY * 0.85;
+        lShX = -0.95; lShZ = -0.55; lElbX = -0.45;
+        rShX = -aimLift; rShZ = 0.52; rElbX = -0.25;
+        lHipX = -0.22; lKneeX = 0.35;
+        rHipX = 0.18; rKneeX = 0.22;
       } else {
-        lShX = -2.45; lShZ = -0.48; lElbX = -0.52;
-        rShX = -2.55; rShZ = 0.48; rElbX = -0.52;
+        // Wide horizontal swipe windup
+        const aimLift = 1.10 + tgtNormY * 0.9;
+        lShX = -aimLift; lShZ = -1.05; lElbX = -0.22;
+        rShX = -aimLift; rShZ = 1.10; rElbX = -0.22;
+        lHipX = -0.22; lKneeX = 0.35;
+        rHipX = 0.18; rKneeX = 0.22;
       }
-      lHipX = -0.22; lKneeX = 0.35;
-      rHipX = 0.18; rKneeX = 0.22;
     } else if (isAttack) {
-      targetBodyY = 5.35 * sc;
-      targetTorsoX = titanData.attackType === 'air_swat' ? 0.22 : 0.48;
-      targetTorsoY = titanData.attackType === 'air_swat' ? 0.92 : 0.52;
+      const tgtNormY =
+        typeof titanData.attackTargetY === 'number'
+          ? THREE.MathUtils.clamp((titanData.attackTargetY - (titanData.y || 0)) / (12.5 * sc), 0.1, 1.35)
+          : 0.7;
+      targetBodyY = isStomp ? 5.15 * sc : 5.45 * sc;
       targetJawX = 0.58;
-      if (titanData.attackType === 'air_swat') {
-        lShX = -0.85; lShZ = -0.45; lElbX = -0.25;
-        rShX = -0.55; rShZ = -0.65; rElbX = -0.20;
+      if (isStomp) {
+        // Slam right foot violently into the street!
+        targetTorsoX = 0.38;
+        targetTorsoY = 0.24;
+        lHipX = -0.25; lKneeX = 0.45;
+        rHipX = 0.32; rKneeX = 0.12;
+        lShX = -0.35; lShZ = -0.55; lElbX = -0.4;
+        rShX = -0.35; rShZ = 0.55; rElbX = -0.4;
+      } else if (titanData.attackType === 'air_swat') {
+        // Sweeping diagonal hand swat across target altitude!
+        const sweepX = -0.45 - tgtNormY * 0.95;
+        targetTorsoX = 0.16;
+        targetTorsoY = 1.05;
+        lShX = sweepX; lShZ = -0.35; lElbX = -0.15;
+        rShX = sweepX; rShZ = -0.82; rElbX = -0.12;
+        lHipX = -0.30; lKneeX = 0.45;
+        rHipX = 0.22; rKneeX = 0.25;
+      } else if (titanData.attackType === 'grab') {
+        // Lunge right hand straight forward toward scout!
+        const reachX = -1.05 - tgtNormY * 0.85;
+        targetTorsoX = 0.34;
+        targetTorsoY = 0.45;
+        lShX = -0.45; lShZ = -0.42; lElbX = -0.45;
+        rShX = reachX; rShZ = -0.18; rElbX = -0.10;
+        lHipX = -0.32; lKneeX = 0.48;
+        rHipX = 0.24; rKneeX = 0.26;
       } else {
-        lShX = -0.42; lShZ = -0.25; lElbX = -0.35;
-        rShX = -0.22; rShZ = 0.25; rElbX = -0.32;
+        // Sweeping forward horizontal hand swipe!
+        const sweepX = -0.75 - tgtNormY * 0.75;
+        targetTorsoX = 0.35;
+        targetTorsoY = 0.82;
+        lShX = sweepX; lShZ = 0.45; lElbX = -0.18;
+        rShX = sweepX; rShZ = -0.55; rElbX = -0.18;
+        lHipX = -0.32; lKneeX = 0.48;
+        rHipX = 0.24; rKneeX = 0.26;
       }
-      lHipX = -0.35; lKneeX = 0.55;
-      rHipX = 0.25; rKneeX = 0.28;
     } else if (isThrow) {
       const pitchBack = Math.sin(time * 5.0) * 0.5 + 0.5;
       targetTorsoY = -0.75 + pitchBack * 1.15;
@@ -882,7 +968,7 @@ export function createTitanRig(kind = 'normal', sc = 1.0, texLib = {}, shaders =
     [
       bodyMat, armorMat, hairMat, socketMat, mouthInteriorMat, toothMat,
       eyeMat, pupilMat, tendonMatL, tendonMatR, stumpMat, napeMat,
-      warnOuterMat, warnInnerMat,
+      warnOuterMat, warnInnerMat, handHazardMat,
     ].forEach((m) => m && m.dispose && m.dispose());
   }
 
@@ -893,6 +979,12 @@ export function createTitanRig(kind = 'normal', sc = 1.0, texLib = {}, shaders =
     tendR: legR.tendonMesh,
     armLMesh: armL.forearmGroup,
     armRMesh: armR.forearmGroup,
+    handL: armL.handGroup,
+    handR: armR.handGroup,
+    elbowL: armL.elbowPivot,
+    elbowR: armR.elbowPivot,
+    footL: legL.footGroup,
+    footR: legR.footGroup,
     warnRing,
     armorPieces,
     updateAnim,

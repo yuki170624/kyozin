@@ -6,6 +6,8 @@ import { createPostProcessing } from './graphics/postprocess.js';
 import { buildWalledCity } from './world/cityBuilder.js';
 import { createScoutModel } from './entities/scoutModel.js';
 import { spawnAllySquad, updateAllySquad, clearAllySquad } from './entities/allySquad.js';
+import { createRemotePlayerSystem } from './entities/remotePlayers.js';
+import { createNetManager } from './network/netManager.js';
 import { createVFXSystem } from './fx/vfx.js';
 import { AudioFX } from './audio/soundEngine.js';
 import { findHookTarget, fireWire, releaseWire, updatePlayerPhysics } from './gameplay/physics.js';
@@ -23,6 +25,9 @@ import {
   swapBlades,
   cycleLockOn,
   updateCombatEntities,
+  rescaleActiveBossesForPlayerCount,
+  applyRemoteTitanHit,
+  syncTitansFromHostSnapshot,
 } from './gameplay/combat.js';
 import {
   loadProgression,
@@ -35,7 +40,7 @@ import * as screens from './ui/screens.js';
 const state = createGameState();
 
 let scene, camera, renderer, clock;
-let texLib, world, postFX, scout, vfx;
+let texLib, world, postFX, scout, vfx, netMgr, remotePlayers;
 
 // Zero-allocation scratch vectors & FPS/Quality state
 const _pPos = new THREE.Vector3();
@@ -121,6 +126,7 @@ function getDeps() {
     ui: hud,
     scout,
     camera,
+    net: netMgr,
     onMissionEnd: endMission,
   };
 }
@@ -163,6 +169,7 @@ function startGame(stageOverride = null) {
 
   document.getElementById('forge-modal')?.classList.add('hidden');
   document.getElementById('title-screen')?.classList.add('hidden');
+  document.getElementById('online-modal')?.classList.add('hidden');
   document.getElementById('pause-modal')?.classList.add('hidden');
   document.getElementById('result-modal')?.classList.add('hidden');
   document.getElementById('hud')?.classList.remove('hidden');
@@ -204,8 +211,16 @@ function startGame(stageOverride = null) {
   AudioFX.inGame = true;
   AudioFX.bossActive = true;
 
-  spawnWave(1, state, getDeps());
-  spawnAllySquad(state, scene);
+  const isGuest = state.net.active && state.net.role === 'guest';
+  if (!isGuest) {
+    spawnWave(1, state, getDeps());
+    // Solo or 1-player host gets full 3 AI allies; 2+ human online squad fights as human co-op!
+    if (!state.net.active || state.net.peers.length <= 1) {
+      spawnAllySquad(state, scene);
+    }
+  } else {
+    hud.addKillfeed(`⚔ オンライン参加 (${state.net.roomCode}) — ホストと同期中...`);
+  }
   lockPointer();
 }
 
@@ -268,6 +283,9 @@ function endMission(victory) {
   } else {
     rank = 'F';
   }
+  if (state.net.role === 'host') {
+    netMgr?.hostBroadcastEnd?.(victory);
+  }
   screens.showResultModal(victory, rank, state);
 }
 
@@ -297,6 +315,34 @@ const uiHandlers = {
     state.selectedStage = Math.max(1, Math.min(STAGE_DEFS.length, st));
     AudioFX.ui();
     screens.updateTitleBest(state);
+    if (state.net.role === 'host') {
+      netMgr?.hostBroadcastStage?.(state.selectedStage);
+    }
+    screens.renderOnlineModal(state, uiHandlers);
+  },
+  onOpenOnline: () => {
+    AudioFX.ui();
+    screens.showOnlineModal(true, state, uiHandlers);
+  },
+  onSetCallsign: (name) => {
+    netMgr?.setCallsign?.(name);
+  },
+  onCreateRoom: () => {
+    AudioFX.ui();
+    netMgr?.createRoom?.();
+  },
+  onJoinRoom: (code) => {
+    AudioFX.ui();
+    netMgr?.joinRoom?.(code);
+  },
+  onDisconnectRoom: () => {
+    AudioFX.ui();
+    netMgr?.disconnect?.();
+  },
+  onHostLaunchRaid: () => {
+    if (state.net.role !== 'host') return;
+    netMgr?.hostLaunchRaid?.(state.selectedStage);
+    startGame(state.selectedStage);
   },
   onSelectWeapon: (idx) => switchWeapon(idx),
   onTriggerSkill: (skillId) => {
@@ -385,7 +431,9 @@ function bindInputs() {
     switchWeapon(state.player.weapon + (e.deltaY > 0 ? 1 : -1));
   });
 
+  // Prevent typing in online modal inputs from triggering gameplay hotkeys
   window.addEventListener('keydown', (e) => {
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
     state.keys[e.code] = true;
     if (e.code === 'KeyM' && !e.repeat) {
       uiHandlers.onToggleBgm();
@@ -478,6 +526,8 @@ function update(rawDt) {
       scout.update(rawDt, state, state.elapsedTime);
     }
     updateAllySquad(rawDt, state, getDeps());
+    remotePlayers?.update?.(rawDt, state, netMgr, vfx);
+    netMgr?.update?.(rawDt);
     updateCamera(rawDt, state, camera);
     if (vfx) vfx.update(rawDt, rawDt, camera.position);
     return;
@@ -522,8 +572,10 @@ function update(rawDt) {
   // Combat entities, titans, boulders, spears, skills
   updateCombatEntities(dt, rawDt, state, camera, deps);
 
-  // Voxel AI Survey Corps Squadmates flying & coordinating Boss Raid strikes!
+  // Voxel AI Survey Corps Squadmates & Remote Online Human Players (35Hz synced!)
   updateAllySquad(dt, state, deps);
+  remotePlayers?.update?.(rawDt, state, netMgr, vfx);
+  netMgr?.update?.(rawDt);
 
   // Scout character rig, voxel cape, 3D steel wires
   if (scout) {
@@ -762,6 +814,70 @@ function initApp() {
     scout.root.visible = false;
 
     vfx = createVFXSystem(scene, texLib, shaders);
+    remotePlayers = createRemotePlayerSystem(scene);
+    netMgr = createNetManager(state, {
+      onLobbyChange: () => {
+        if (!document.getElementById('online-modal')?.classList.contains('hidden')) {
+          screens.renderOnlineModal(state, uiHandlers);
+        }
+      },
+      onStatus: (msg) => hud.addKillfeed(msg),
+      onPlayerJoined: (name, total) => {
+        hud.addKillfeed(`✦ ${name} が参加！ (現在 ${total}人)`);
+        if (state.appState === 'playing') {
+          clearAllySquad(state, scene);
+          rescaleActiveBossesForPlayerCount(state, getDeps());
+        }
+      },
+      onPlayerLeft: (name, total) => {
+        hud.addKillfeed(`🚪 ${name} が退出 (現在 ${total}人)`);
+        if (state.appState === 'playing') {
+          rescaleActiveBossesForPlayerCount(state, getDeps());
+        }
+      },
+      onHostStartRaid: (stageId) => {
+        startGame(stageId);
+      },
+      onHostEndRaid: (victory) => {
+        endMission(victory);
+      },
+      onRemoteHitTitan: (msg) => {
+        if (state.appState === 'playing') {
+          applyRemoteTitanHit(msg, state, getDeps());
+        }
+      },
+      onReceiveTitansSnapshot: (list) => {
+        if (state.appState === 'playing') {
+          syncTitansFromHostSnapshot(list, state, getDeps());
+        }
+      },
+      onRemoteVfx: (msg) => {
+        if (!vfx) return;
+        const pt = new THREE.Vector3(msg.x || 0, msg.y || 5, msg.z || 0);
+        if (msg.kind === 'explosion') vfx.spawnExplosion(pt, msg.scale || 1.2);
+        else if (msg.kind === 'slash') vfx.spawnSlashArc(pt, new THREE.Vector3(0, 0, -1), msg.color || 0x2ad4ff, msg.scale || 3.8, 'single');
+        else vfx.spawnHitSparks(pt, msg.color || 0xf7c948, 12);
+      },
+      onReceiveRevivePulse: (amount, fromName) => {
+        const P = state.player;
+        if (!P.downed || state.appState !== 'playing') return;
+        P.reviveProgress = Math.min(100, (P.reviveProgress || 0) + amount);
+        state.reviveState.active = true;
+        state.reviveState.ally = { name: `${fromName}があなた` };
+        state.reviveState.progress = P.reviveProgress;
+        if (P.reviveProgress >= 100) {
+          P.downed = false;
+          P.hp = P.maxHp;
+          P.gas = P.maxGas;
+          P.invuln = 2.5;
+          P.vy = 16;
+          P.reviveProgress = 0;
+          AudioFX.resupply?.() || AudioFX.ui();
+          hud.showBanner('✚ 蘇生完了!!', `${fromName} があなたを蘇生した！`, 1800);
+        }
+      },
+      onRemoteFeed: (text) => hud.addKillfeed(text),
+    });
 
     hud.initHUD(uiHandlers);
     screens.initScreens(uiHandlers);
@@ -775,6 +891,13 @@ function initApp() {
     installDebugHook();
 
     const params = new URLSearchParams(window.location.search);
+    const roomParam = params.get('room');
+    if (roomParam) {
+      setTimeout(() => {
+        screens.showOnlineModal(true, state, uiHandlers);
+        netMgr.joinRoom(roomParam);
+      }, 250);
+    }
     const shotPreset = params.get('shot');
     if (shotPreset && ['swing', 'cleave', 'boss_close', 'grab', 'revive'].includes(shotPreset)) {
       setTimeout(() => {

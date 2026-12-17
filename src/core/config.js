@@ -46,10 +46,10 @@ export const WEAPON_SPECS = [
     name: '対巨人大太刀',
     shortName: '大太刀',
     key: '3',
-    desc: '圧倒的リーチと高倍率の重斬撃ブレード。一撃で巨像の部位やうなじを両断する。',
-    baseMul: 1.08,
-    reachMul: 1.42,
-    cd: 0.36,
+    desc: '圧倒的リーチと超高速時の爆発倍率が特徴の重斬撃ブレード。振りが重いため加速斬り抜け専用。',
+    baseMul: 1.12,
+    reachMul: 1.38,
+    cd: 0.44,
   },
 ];
 
@@ -67,17 +67,17 @@ export const STAGE_DEFS = [
         x: 0,
         z: -48,
         sc: 3.85,
-        hp: 8200,
-        armorHp: 1650,
-        atkDmg: 42,
-        speed: 7.4,
-        turnRate: 0.62,
+        hp: 7200,
+        armorHp: 1350,
+        atkDmg: 36,
+        speed: 7.2,
+        turnRate: 0.60,
         name: '超大型巨人 // COLOSSAL TITAN',
       },
     ],
     escorts: [
-      { kind: 'abnormal', x: -56, z: -30, hp: 780, atkDmg: 28 },
-      { kind: 'normal', x: 56, z: -36, hp: 680, atkDmg: 25 },
+      { kind: 'abnormal', x: -56, z: -30, hp: 640, atkDmg: 24 },
+      { kind: 'normal', x: 56, z: -36, hp: 580, atkDmg: 22 },
     ],
     waves: ['超大型巨人 レイド戦'],
   },
@@ -93,17 +93,17 @@ export const STAGE_DEFS = [
         x: 0,
         z: -58,
         sc: 2.55,
-        hp: 9400,
+        hp: 8200,
         armorHp: 0,
-        atkDmg: 46,
-        speed: 6.4,
-        turnRate: 0.80,
+        atkDmg: 38,
+        speed: 6.2,
+        turnRate: 0.78,
         name: '獣の超巨像 // BEAST COLOSSUS',
       },
     ],
     escorts: [
-      { kind: 'abnormal', x: -58, z: -26, hp: 850, atkDmg: 30 },
-      { kind: 'abnormal', x: 58, z: -28, hp: 850, atkDmg: 30 },
+      { kind: 'abnormal', x: -58, z: -26, hp: 700, atkDmg: 26 },
+      { kind: 'abnormal', x: 58, z: -28, hp: 700, atkDmg: 26 },
     ],
     waves: ['獣の超巨像 レイド戦'],
   },
@@ -112,18 +112,18 @@ export const STAGE_DEFS = [
     code: 'RAID 03',
     name: '双璧超大型 決戦レイド',
     bossTitle: '双璧超大型 // TWIN COLOSSI',
-    sub: '60m級超大型巨人＋獣の超巨像（総HP 15,200）との極限MMO総力戦',
+    sub: '60m級超大型巨人＋獣の超巨像（総HP 13,200）との極限MMO総力戦',
     bosses: [
       {
         kind: 'armored',
         x: -34,
         z: -56,
         sc: 3.65,
-        hp: 7400,
-        armorHp: 1400,
-        atkDmg: 44,
-        speed: 7.2,
-        turnRate: 0.60,
+        hp: 6400,
+        armorHp: 1150,
+        atkDmg: 38,
+        speed: 7.0,
+        turnRate: 0.58,
         name: '超大型巨人 // COLOSSAL TITAN',
       },
       {
@@ -131,22 +131,45 @@ export const STAGE_DEFS = [
         x: 36,
         z: -60,
         sc: 2.45,
-        hp: 7800,
+        hp: 6800,
         armorHp: 0,
-        atkDmg: 46,
-        speed: 6.2,
-        turnRate: 0.78,
+        atkDmg: 38,
+        speed: 6.0,
+        turnRate: 0.76,
         name: '獣の超巨像 // BEAST COLOSSUS',
       },
     ],
     escorts: [
-      { kind: 'abnormal', x: 0, z: -92, hp: 900, atkDmg: 30 },
+      { kind: 'abnormal', x: 0, z: -92, hp: 760, atkDmg: 26 },
     ],
     waves: ['双璧超巨像 極限レイド'],
   },
 ];
 
 export const MAX_ONLINE_PLAYERS = 8;
+
+/**
+ * Momentum-driven slash damage multiplier shared by combat.js and hud.js.
+ * Standing / slow ground clicking deals minimal damage (0.18x–0.35x), while
+ * high-speed ODM swings and Overdrive dives skyrocket damage up to 4.2x!
+ */
+export function getSpeedDamageMultiplier(spdKmh = 0) {
+  const s = Math.max(0, Number(spdKmh) || 0);
+  if (s < 35) {
+    // Ground walking / stationary spam: very weak!
+    return 0.18 + (s / 35) * 0.17; // 0.18x .. 0.35x
+  }
+  if (s < 90) {
+    // Building momentum on wires
+    return 0.35 + ((s - 35) / 55) * 0.80; // 0.35x .. 1.15x
+  }
+  if (s < 160) {
+    // High-speed ODM swing & gas boost sweet range
+    return 1.15 + ((s - 90) / 70) * 1.30; // 1.15x .. 2.45x
+  }
+  // Supersonic dive / Overdrive boost!
+  return Math.min(4.2, 2.45 + ((s - 160) / 120) * 1.75); // 2.45x .. 4.20x
+}
 
 /**
  * Dynamic MMO Raid Scaling based on total human players (1..8).
