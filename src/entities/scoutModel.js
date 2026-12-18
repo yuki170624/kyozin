@@ -546,6 +546,14 @@ export function createScoutModel(scene, texLib = {}) {
   let spinAngle = 0;
   let boostBlend = 0;
   let prevYaw = 0;
+  let prevOnGround = true;
+  let prevVy = 0;
+  let landingTimer = 0;
+  let landingStrength = 0;
+  let headYawSmooth = 0;
+  let headPitchSmooth = 0;
+  let torsoRollSmooth = 0;
+  let pelvisRollSmooth = 0;
 
   const _origL = new THREE.Vector3();
   const _origR = new THREE.Vector3();
@@ -569,10 +577,10 @@ export function createScoutModel(scene, texLib = {}) {
   }
   setWeapon(0);
 
-  function triggerSlashPose(weaponIdx = activeWeapon, combo = 0) {
-    slashWeaponIdx = weaponIdx;
-    slashComboIdx = combo % 3;
-    slashDuration = weaponIdx === 2 ? 0.36 : weaponIdx === 1 ? 0.24 : 0.26;
+  function triggerSlashPose(combo = 0, weaponIdx = activeWeapon) {
+    slashWeaponIdx = typeof weaponIdx === 'number' ? weaponIdx : activeWeapon;
+    slashComboIdx = ((combo % 3) + 3) % 3;
+    slashDuration = slashWeaponIdx === 2 ? 0.38 : slashWeaponIdx === 1 ? 0.26 : 0.28;
     slashTimer = slashDuration;
   }
 
@@ -835,101 +843,262 @@ export function createScoutModel(scene, texLib = {}) {
 
     if (slashTimer > 0) slashTimer = Math.max(0, slashTimer - safeDt);
 
+    // Landing impact detection (absorbs fall momentum with superhero landing crouch!)
+    if (!prevOnGround && P.onGround && !isWireActive) {
+      const impactSpd = Math.max(0, -prevVy);
+      if (impactSpd > 6.5) {
+        landingStrength = THREE.MathUtils.clamp((impactSpd - 5) / 26, 0.25, 1.0);
+        landingTimer = 0.26 + landingStrength * 0.16;
+      }
+    }
+    prevOnGround = Boolean(P.onGround);
+    prevVy = P.vy || 0;
+    if (landingTimer > 0) landingTimer = Math.max(0, landingTimer - safeDt);
+
+    // Wire launch tactile recoil kick (0..0.18s after firing either wire)
+    const ageL = P.wireL?.active && P.wireL.fireTime ? Math.max(0, time - P.wireL.fireTime) : 9;
+    const ageR = P.wireR?.active && P.wireR.fireTime ? Math.max(0, time - P.wireR.fireTime) : 9;
+    const wireRecoilAge = Math.min(ageL, ageR);
+    const wireRecoil = wireRecoilAge < 0.18 ? Math.sin((1 - wireRecoilAge / 0.18) * Math.PI) : 0;
+
     let pelvisBob = 0;
+    let pelvisRoll = 0;
     let torsoTwistY = 0;
     let torsoLeanX = 0;
+    let torsoRollZ = 0;
+    let headPitchTarget = 0;
     let armLX = 0, armLY = 0, armLZ = -0.22, elbowLX = 0.35;
     let armRX = 0, armRY = 0, armRZ = 0.22, elbowRX = 0.35;
-    let legLX = 0, kneeLX = -0.06;
-    let legRX = 0, kneeRX = -0.06;
+    let legLX = 0, legLZ = 0, kneeLX = -0.06;
+    let legRX = 0, legRZ = 0, kneeRX = -0.06;
 
-    if (isDodging) {
-      // Compact aerodynamic aerial tuck pose during barrel roll / flip!
-      torsoLeanX = -0.52;
-      armLX = 0.65; armLZ = -0.35; elbowLX = 1.25;
-      armRX = 0.65; armRZ = 0.35; elbowRX = 1.25;
-      legLX = 1.15; kneeLX = -1.75;
-      legRX = 0.95; kneeRX = -1.65;
+    const hzType = P.hazard?.type || null;
+
+    if (P.downed) {
+      // Dramatic downed posture on cobblestones awaiting teammate revive!
+      const pant = Math.sin(time * 5.0);
+      pelvisBob = -0.68;
+      torsoLeanX = 1.42 + pant * 0.04;
+      torsoRollZ = 0.24;
+      armLX = 0.45; armLZ = -0.78; elbowLX = 0.65;
+      armRX = 0.32; armRZ = 0.85; elbowRX = 0.72;
+      legLX = -0.25; kneeLX = -0.55;
+      legRX = 0.15; kneeRX = -0.28;
+      headPitchTarget = -0.35;
+    } else if (hzType === 'grabbed') {
+      // Struggling desperately inside a Titan's clenched fist!
+      const thrash = Math.sin(time * 24.0);
+      const thrash2 = Math.cos(time * 19.0);
+      torsoTwistY = thrash * 0.38;
+      torsoLeanX = -0.18 + thrash2 * 0.12;
+      armLX = 1.35 + thrash * 0.55; armLZ = -0.85; elbowLX = 0.75;
+      armRX = 1.35 - thrash * 0.55; armRZ = 0.85; elbowRX = 0.75;
+      legLX = 0.45 + thrash2 * 0.65; kneeLX = -1.15;
+      legRX = 0.45 - thrash2 * 0.65; kneeRX = -1.15;
+    } else if (hzType === 'wire_grabbed') {
+      // Pulled taut by snatched wire while reaching to sever it!
+      const pullVib = Math.sin(time * 28.0) * 0.08;
+      torsoLeanX = -0.55;
+      torsoTwistY = 0.45;
+      armRX = 1.45 + pullVib; armRZ = 0.35; elbowRX = 0.35;
+      armLX = -0.45; armLZ = -0.95; elbowLX = 0.45;
+      legLX = -0.55; kneeLX = -0.35;
+      legRX = -0.35; kneeRX = -0.65;
+    } else if (isDodging) {
+      // Compact athletic tuck pose during 360-degree aerial barrel roll / flip!
+      torsoLeanX = -0.58;
+      torsoTwistY = (P.dodgeRollDir || 0) * 0.35;
+      armLX = 0.72; armLZ = -0.38; elbowLX = 1.35;
+      armRX = 0.72; armRZ = 0.38; elbowRX = 1.35;
+      legLX = 1.22; kneeLX = -1.82;
+      legRX = 1.02; kneeRX = -1.72;
     } else if (isSpinning) {
-      torsoLeanX = -0.32;
-      armLX = 0.15; armLZ = -1.42; elbowLX = 0.15;
-      armRX = 0.15; armRZ = 1.42; elbowRX = 0.15;
-      legLX = 0.65; kneeLX = -1.12;
-      legRX = -0.25; kneeRX = -0.92;
+      torsoLeanX = -0.36;
+      armLX = 0.15; armLZ = -1.48; elbowLX = 0.12;
+      armRX = 0.15; armRZ = 1.48; elbowRX = 0.12;
+      legLX = 0.72; kneeLX = -1.18;
+      legRX = -0.25; kneeRX = -0.95;
     } else if (isAir) {
-      const airSway = Math.sin(time * 5.2) * 0.06;
-      pelvisBob = Math.sin(time * 4.0) * 0.025;
-      torsoLeanX = -0.16;
+      // 4-Phase Dynamic ODM Aerial Motion (Climb / High-Speed Wing-Sweep / Dive / Wall-Run)!
+      const airSway = Math.sin(time * 5.6) * 0.055;
+      const climbT = THREE.MathUtils.clamp((P.vy - 3) / 18, 0, 1);
+      const diveT = THREE.MathUtils.clamp((-P.vy - 5) / 22, 0, 1);
+      const fastT = THREE.MathUtils.clamp((totalSpd - 16) / 28, 0, 1);
+      const bankSign = THREE.MathUtils.clamp(-latVel * 0.045, -1, 1);
+
+      pelvisBob = Math.sin(time * 4.4) * 0.025 + wireRecoil * 0.05;
+      torsoLeanX = -0.14 - fastT * 0.32 - diveT * 0.28 + climbT * 0.20 - wireRecoil * 0.18;
+      torsoTwistY = bankSign * 0.32;
+      torsoRollZ = bankSign * 0.16;
+      headPitchTarget = 0.18 + fastT * 0.16 + diveT * 0.24 - climbT * 0.18;
+
       if (P.wallRunning) {
-        runPhase += safeDt * 14.0;
+        runPhase += safeDt * (13.0 + totalSpd * 0.28);
         const s = Math.sin(runPhase);
-        legLX = s * 0.85; legRX = -s * 0.85;
-        kneeLX = -Math.max(0.15, -Math.cos(runPhase) * 0.9 + 0.5);
-        kneeRX = -Math.max(0.15, Math.cos(runPhase) * 0.9 + 0.5);
+        const c = Math.cos(runPhase);
+        pelvisBob = Math.abs(c) * 0.045;
+        torsoTwistY = s * 0.24;
+        legLX = s * 0.92; legRX = -s * 0.92;
+        kneeLX = -Math.max(0.15, -c * 0.95 + 0.52);
+        kneeRX = -Math.max(0.15, c * 0.95 + 0.52);
+      } else if (diveT > 0.35) {
+        // Aggressive hawk-dive pose: legs streamlined straight back, blades swept wide!
+        legLX = -0.58 - diveT * 0.32 + airSway; kneeLX = -0.42;
+        legRX = -0.42 - diveT * 0.28 - airSway; kneeRX = -0.68;
+      } else if (climbT > 0.35) {
+        // Heroic upward winch climb: lead knee tucked high, trailing leg extended!
+        legLX = 0.88 * climbT + 0.25; kneeLX = -(1.45 * climbT + 0.45);
+        legRX = -0.45 * climbT - 0.12; kneeRX = -0.42;
       } else {
-        legLX = 0.52 + airSway; kneeLX = -(1.15 + airSway * 0.5);
-        legRX = -0.18 - airSway; kneeRX = -(0.60 - airSway * 0.5);
+        // Signature Survey Corps aerodynamic swing stance (asymmetrical knees + lateral bank!)
+        legLX = 0.56 - fastT * 0.36 + airSway; kneeLX = -(1.18 - fastT * 0.22);
+        legRX = -0.22 - fastT * 0.32 - airSway; kneeRX = -(0.65 + fastT * 0.18);
+        legLZ = -0.06 + bankSign * 0.12;
+        legRZ = 0.06 + bankSign * 0.12;
       }
+
       if (activeWeapon === 1) {
-        armLX = 0.72; armLZ = -0.26; elbowLX = 0.52;
-        armRX = 0.72; armRZ = 0.26; elbowRX = 0.52;
+        // Thunder Spear: twin launchers braced forward on forearms
+        armLX = 0.78 + climbT * 0.15; armLZ = -0.24; elbowLX = 0.58;
+        armRX = 0.78 + climbT * 0.15; armRZ = 0.24; elbowRX = 0.58;
       } else if (activeWeapon === 2) {
-        armRX = -0.68; armRZ = 0.35; elbowRX = 0.24;
-        armLX = -0.45; armLZ = -0.42; elbowLX = 0.40;
+        // Greatblade: heavy blade swept back over right shoulder, left arm balances
+        armRX = -0.78 - fastT * 0.25; armRZ = 0.42 + fastT * 0.22; elbowRX = 0.22;
+        armLX = -0.42 + bankSign * 0.25; armLZ = -0.55 - fastT * 0.25; elbowLX = 0.38;
       } else {
-        armLX = -0.78 + airSway; armLZ = -0.48; elbowLX = 0.25;
-        armRX = -0.78 - airSway; armRZ = 0.48; elbowRX = 0.25;
+        // Dual Blades: swept back like swept-wing jet fighters at high speed!
+        const wingSweep = fastT * 0.48 + diveT * 0.28 + wireRecoil * 0.22;
+        armLX = -0.68 - wingSweep + airSway; armLZ = -0.42 - wingSweep * 0.95; elbowLX = 0.28 - fastT * 0.14;
+        armRX = -0.68 - wingSweep - airSway; armRZ = 0.42 + wingSweep * 0.95; elbowRX = 0.28 - fastT * 0.14;
       }
     } else if (hSpd > 0.85) {
-      runPhase += safeDt * (6.8 + hSpd * 0.62);
+      // Athletic Ground Run / Full Sprint with hip contrapposto & weapon-specific arm carriage!
+      const sprintT = THREE.MathUtils.clamp((hSpd - 6) / 8, 0, 1);
+      runPhase += safeDt * (6.8 + hSpd * 0.64);
       const s = Math.sin(runPhase);
       const c = Math.cos(runPhase);
-      pelvisBob = Math.abs(c) * 0.055 - 0.025;
-      torsoTwistY = s * 0.18;
-      torsoLeanX = -0.18;
-      legLX = s * 0.86; legRX = -s * 0.86;
-      kneeLX = -Math.max(0.08, (-c * 0.6 + 0.5) * (s < 0.2 ? 1.1 : 0.45));
-      kneeRX = -Math.max(0.08, (c * 0.6 + 0.5) * (s > -0.2 ? 1.1 : 0.45));
-      armLX = -0.38 - s * 0.45; armLZ = -0.26; elbowLX = 0.48;
-      armRX = -0.38 + s * 0.45; armRZ = 0.26; elbowRX = 0.48;
-    } else {
-      const breath = Math.sin(time * 2.4);
-      pelvisBob = breath * 0.014;
-      torsoLeanX = -0.04;
-      legLX = 0.08; kneeLX = -0.12;
-      legRX = -0.10; kneeRX = -0.14;
-      armLX = -0.16 + breath * 0.03; armLZ = -0.26; elbowLX = 0.42;
-      armRX = -0.16 - breath * 0.03; armRZ = 0.26; elbowRX = 0.42;
-    }
-
-    if (slashTimer > 0) {
-      const p = 1.0 - slashTimer / slashDuration;
-      const swing = Math.sin(p * Math.PI);
-      const sweep = (p - 0.5) * 2.0;
-      if (slashWeaponIdx === 1) {
-        torsoLeanX = -0.12 + swing * 0.22;
-        armLX = 1.35 - swing * 0.35; armLZ = -0.14; elbowLX = 0.18;
-        armRX = 1.35 - swing * 0.35; armRZ = 0.14; elbowRX = 0.18;
-      } else if (slashWeaponIdx === 2) {
-        torsoTwistY = -sweep * 1.15;
-        torsoLeanX = -0.25 - swing * 0.25;
-        armRX = 1.65 - p * 2.35; armRY = -0.55 + p * 1.15; armRZ = 0.55 + swing * 0.45; elbowRX = 0.15;
-        armLX = 0.55; armLZ = -0.45; elbowLX = 0.65;
-      } else if (slashComboIdx === 0) {
-        torsoTwistY = sweep * 0.95; torsoLeanX = -0.28;
-        armRX = 1.45 - p * 2.1; armRY = -sweep * 0.7; armRZ = 0.92; elbowRX = 0.12;
-        armLX = 1.15 - p * 1.8; armLY = sweep * 0.5; armLZ = -0.95; elbowLX = 0.15;
+      pelvisBob = Math.abs(c) * (0.048 + sprintT * 0.025) - 0.028;
+      pelvisRoll = s * (0.06 + sprintT * 0.04);
+      torsoTwistY = s * (0.18 + sprintT * 0.10);
+      torsoLeanX = -0.14 - sprintT * 0.18;
+      headPitchTarget = 0.10 + sprintT * 0.12;
+      legLX = s * (0.78 + sprintT * 0.24);
+      legRX = -s * (0.78 + sprintT * 0.24);
+      kneeLX = -Math.max(0.08, (-c * 0.62 + 0.52) * (s < 0.2 ? 1.15 : 0.48));
+      kneeRX = -Math.max(0.08, (c * 0.62 + 0.52) * (s > -0.2 ? 1.15 : 0.48));
+      if (activeWeapon === 2) {
+        armLX = -0.28 - s * 0.48; armLZ = -0.28; elbowLX = 0.52;
+        armRX = -0.72 + s * 0.16; armRZ = 0.34; elbowRX = 0.24;
       } else {
-        torsoTwistY = -sweep * 0.95; torsoLeanX = -0.22;
-        armRX = -0.45 + p * 1.95; armRZ = 1.25; elbowRX = 0.1;
-        armLX = -0.45 + p * 1.95; armLZ = -1.25; elbowLX = 0.1;
+        armLX = -0.42 - sprintT * 0.25 - s * 0.42; armLZ = -0.28 - sprintT * 0.12; elbowLX = 0.46;
+        armRX = -0.42 - sprintT * 0.25 + s * 0.42; armRZ = 0.28 + sprintT * 0.12; elbowRX = 0.46;
+      }
+    } else {
+      // Alive Combat-Ready Idle Stance (subtle breathing, weight shift & weapon poise!)
+      const breath = Math.sin(time * 2.4);
+      const shift = Math.sin(time * 1.15);
+      pelvisBob = breath * 0.016;
+      pelvisRoll = shift * 0.022;
+      torsoLeanX = -0.05 + breath * 0.015;
+      torsoTwistY = -0.14 + shift * 0.04;
+      legLX = 0.12; legLZ = -0.05; kneeLX = -0.16;
+      legRX = -0.14; legRZ = 0.06; kneeRX = -0.18;
+      if (activeWeapon === 1) {
+        armLX = 0.32 + breath * 0.03; armLZ = -0.26; elbowLX = 0.68;
+        armRX = 0.32 - breath * 0.03; armRZ = 0.26; elbowRX = 0.68;
+      } else if (activeWeapon === 2) {
+        armLX = -0.18 + breath * 0.03; armLZ = -0.28; elbowLX = 0.45;
+        armRX = -0.58 + breath * 0.02; armRZ = 0.32; elbowRX = 0.22;
+      } else {
+        armLX = -0.22 + breath * 0.03; armLZ = -0.30; elbowLX = 0.48;
+        armRX = -0.26 - breath * 0.03; armRZ = 0.32; elbowRX = 0.52;
       }
     }
 
-    const poseLerp = 1 - Math.exp(-18 * safeDt);
-    pelvisGroup.position.y = 0.92 + pelvisBob;
+    // Additive Superhero Landing Impact Squash & Spring Recovery!
+    if (landingTimer > 0 && !isAir && !P.downed) {
+      const lp = Math.sin(Math.min(1, landingTimer / 0.34) * Math.PI);
+      const str = lp * landingStrength;
+      pelvisBob -= str * 0.28;
+      torsoLeanX -= str * 0.38;
+      legLX += str * 0.62;
+      legRX += str * 0.48;
+      kneeLX -= str * 1.15;
+      kneeRX -= str * 0.98;
+      armLX += str * 0.35;
+      armLZ -= str * 0.35;
+      armRX -= str * 0.25;
+      armRZ += str * 0.35;
+    }
+
+    // Precision 3-Hit Dual Blade Combo / Heavy Greatblade Cleave / Thunder Spear Recoil!
+    if (slashTimer > 0 && !P.downed) {
+      const p = 1.0 - slashTimer / slashDuration;
+      // Snappy ease-out attack curve: quick anticipation -> explosive cleave -> clean follow-through!
+      const snap = p < 0.22 ? (p / 0.22) * 0.15 : 0.15 + Math.pow((p - 0.22) / 0.78, 0.58) * 0.85;
+      const swing = Math.sin(snap * Math.PI);
+      const sweep = (snap - 0.5) * 2.0;
+
+      if (slashWeaponIdx === 1) {
+        // Thunder Spear: firm dual-arm fire & sharp recoil kick
+        const recoil = Math.exp(-p * 6.5) * Math.sin(p * Math.PI * 1.5);
+        torsoLeanX = -0.06 + recoil * 0.28;
+        armLX = 1.42 - recoil * 0.45; armLZ = -0.14; elbowLX = 0.18 + recoil * 0.35;
+        armRX = 1.42 - recoil * 0.45; armRZ = 0.14; elbowRX = 0.18 + recoil * 0.35;
+      } else if (slashWeaponIdx === 2) {
+        // Greatblade: dramatic torso windup -> massive diagonal titan-severing cleave!
+        torsoTwistY = -1.25 + snap * 2.45;
+        torsoLeanX = -0.28 - swing * 0.34;
+        torsoRollZ = sweep * 0.28;
+        armRX = 1.85 - snap * 2.75; armRY = -0.68 + snap * 1.45; armRZ = 0.65 + swing * 0.55; elbowRX = 0.14;
+        armLX = 0.62 - snap * 0.85; armLZ = -0.58; elbowLX = 0.65;
+      } else if (slashComboIdx === 0) {
+        // Combo 1: Right diagonal downward cleave + left reverse counter!
+        torsoTwistY = -0.85 + snap * 1.85;
+        torsoLeanX = -0.32 - swing * 0.18;
+        torsoRollZ = 0.22 * swing;
+        armRX = 1.65 - snap * 2.45; armRY = -0.55 + snap * 1.15; armRZ = 0.95; elbowRX = 0.10;
+        armLX = -0.55 + snap * 0.85; armLZ = -0.85; elbowLX = 0.42;
+      } else if (slashComboIdx === 1) {
+        // Combo 2: Left rising cross-slash + body counter-twist!
+        torsoTwistY = 0.85 - snap * 1.85;
+        torsoLeanX = -0.26 - swing * 0.18;
+        torsoRollZ = -0.22 * swing;
+        armLX = -0.55 + snap * 2.25; armLY = 0.55 - snap * 1.15; armLZ = -0.98; elbowLX = 0.10;
+        armRX = -0.45 - snap * 0.55; armRZ = 0.88; elbowRX = 0.35;
+      } else {
+        // Combo 3: Signature Levi/Mikasa Twin-Blade X-CROSS SCISSOR CLEAVE!!
+        const spread = p < 0.24 ? 1.45 : THREE.MathUtils.lerp(1.45, -0.38, (p - 0.24) / 0.76);
+        torsoTwistY = 0;
+        torsoLeanX = -0.42 - swing * 0.26;
+        armRX = 1.25 - snap * 1.95; armRY = -0.35 + snap * 0.95; armRZ = spread; elbowRX = 0.08;
+        armLX = 1.25 - snap * 1.95; armLY = 0.35 - snap * 0.95; armLZ = -spread; elbowLX = 0.08;
+      }
+    }
+
+    // Dynamic Head Look-At Tracking (naturally tracks camera aim / turn direction!)
+    let headYawTarget = 0;
+    if (!P.downed && !isDodging && !isSpinning) {
+      const aimDiff = Math.atan2(Math.sin((state.camYaw || 0) - smoothYaw), Math.cos((state.camYaw || 0) - smoothYaw));
+      headYawTarget = THREE.MathUtils.clamp(aimDiff * 0.65 - torsoTwistY * 0.45, -0.72, 0.72);
+      headPitchTarget += THREE.MathUtils.clamp(-(state.camPitch || 0) * 0.45, -0.38, 0.38);
+    }
+
+    const poseLerp = 1 - Math.exp(-20 * safeDt);
+    const headLerp = 1 - Math.exp(-14 * safeDt);
+    pelvisGroup.position.y += (0.92 + pelvisBob - pelvisGroup.position.y) * poseLerp;
+    pelvisRollSmooth += (pelvisRoll - pelvisRollSmooth) * poseLerp;
+    pelvisGroup.rotation.z = pelvisRollSmooth;
+
     torsoGroup.rotation.y += (torsoTwistY - torsoGroup.rotation.y) * poseLerp;
     torsoGroup.rotation.x += (torsoLeanX - torsoGroup.rotation.x) * poseLerp;
+    torsoRollSmooth += (torsoRollZ - torsoRollSmooth) * poseLerp;
+    torsoGroup.rotation.z = torsoRollSmooth;
+
+    headYawSmooth += (headYawTarget - headYawSmooth) * headLerp;
+    headPitchSmooth += (headPitchTarget - headPitchSmooth) * headLerp;
+    headGroup.rotation.y = headYawSmooth;
+    headGroup.rotation.x = headPitchSmooth;
 
     armL.shoulderPivot.rotation.x += (armLX - armL.shoulderPivot.rotation.x) * poseLerp;
     armL.shoulderPivot.rotation.y += (armLY - armL.shoulderPivot.rotation.y) * poseLerp;
@@ -942,8 +1111,10 @@ export function createScoutModel(scene, texLib = {}) {
     armR.elbowPivot.rotation.x += (elbowRX - armR.elbowPivot.rotation.x) * poseLerp;
 
     legL.hipPivot.rotation.x += (legLX - legL.hipPivot.rotation.x) * poseLerp;
+    legL.hipPivot.rotation.z += (legLZ - legL.hipPivot.rotation.z) * poseLerp;
     legL.kneePivot.rotation.x += (kneeLX - legL.kneePivot.rotation.x) * poseLerp;
     legR.hipPivot.rotation.x += (legRX - legR.hipPivot.rotation.x) * poseLerp;
+    legR.hipPivot.rotation.z += (legRZ - legR.hipPivot.rotation.z) * poseLerp;
     legR.kneePivot.rotation.x += (kneeRX - legR.kneePivot.rotation.x) * poseLerp;
 
     // Articulated Voxel Cape Billow (Zero geometry mutation, blazing fast!)
