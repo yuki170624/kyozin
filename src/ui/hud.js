@@ -128,50 +128,73 @@ function buildRadarBackdrop(w, h) {
   const ctx = c.getContext('2d');
   if (!ctx) return c;
 
-  ctx.fillStyle = '#0d1420';
-  ctx.fillRect(0, 0, w, h);
+  const cx = w * 0.5;
+  const cy = h * 0.5;
+  const r = Math.min(cx, cy) - 3;
 
-  const step = 14;
-  ctx.fillStyle = 'rgba(42, 212, 255, 0.055)';
-  for (let y = 0; y < h; y += step * 2) {
-    for (let x = 0; x < w; x += step * 2) {
-      ctx.fillRect(x, y, step, step);
-      ctx.fillRect(x + step, y + step, step, step);
-    }
-  }
+  // Deep radial tactical dial background (zero runtime cost — cached once!)
+  const bgGrad = ctx.createRadialGradient(cx, cy, 4, cx, cy, r);
+  bgGrad.addColorStop(0, '#132033');
+  bgGrad.addColorStop(0.65, '#0b121e');
+  bgGrad.addColorStop(1, '#070b13');
+  ctx.fillStyle = bgGrad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fill();
 
-  ctx.strokeStyle = 'rgba(151, 167, 191, 0.14)';
+  // Subtle forward field-of-view radar cone
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.arc(cx, cy, r - 2, -Math.PI * 0.72, -Math.PI * 0.28);
+  ctx.closePath();
+  const fovGrad = ctx.createRadialGradient(cx, cy, 2, cx, cy, r);
+  fovGrad.addColorStop(0, 'rgba(56, 217, 255, 0.20)');
+  fovGrad.addColorStop(1, 'rgba(56, 217, 255, 0.02)');
+  ctx.fillStyle = fovGrad;
+  ctx.fill();
+  ctx.restore();
+
+  // Concentric range rings
+  ctx.strokeStyle = 'rgba(148, 179, 214, 0.14)';
   ctx.lineWidth = 1;
+  [0.33, 0.66, 0.98].forEach((f) => {
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * f, 0, Math.PI * 2);
+    ctx.stroke();
+  });
+
+  // Precision crosshair axes
+  ctx.strokeStyle = 'rgba(242, 196, 90, 0.16)';
   ctx.beginPath();
-  for (let i = step; i < w; i += step) {
-    ctx.moveTo(i + 0.5, 0);
-    ctx.lineTo(i + 0.5, h);
-    ctx.moveTo(0, i + 0.5);
-    ctx.lineTo(w, i + 0.5);
+  ctx.moveTo(cx, cy - r + 5);
+  ctx.lineTo(cx, cy + r - 5);
+  ctx.moveTo(cx - r + 5, cy);
+  ctx.lineTo(cx + r - 5, cy);
+  ctx.stroke();
+
+  // Outer compass tick marks (12 divisions)
+  ctx.strokeStyle = 'rgba(148, 179, 214, 0.28)';
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    const inner = i % 3 === 0 ? r - 7 : r - 4;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
+    ctx.lineTo(cx + Math.cos(a) * (r - 1), cy + Math.sin(a) * (r - 1));
+    ctx.stroke();
   }
-  ctx.stroke();
-
-  const cx = Math.floor(w * 0.5) + 0.5;
-  const cy = Math.floor(h * 0.5) + 0.5;
-  ctx.strokeStyle = 'rgba(247, 201, 72, 0.24)';
-  ctx.beginPath();
-  ctx.moveTo(cx, 4);
-  ctx.lineTo(cx, h - 4);
-  ctx.moveTo(4, cy);
-  ctx.lineTo(w - 4, cy);
-  ctx.stroke();
-
-  ctx.strokeStyle = 'rgba(247, 201, 72, 0.20)';
-  ctx.strokeRect(24.5, 24.5, w - 49, h - 49);
-
-  ctx.fillStyle = '#f7c948';
-  ctx.fillRect(3, 3, 4, 4);
-  ctx.fillRect(w - 7, 3, 4, 4);
-  ctx.fillRect(3, h - 7, 4, 4);
-  ctx.fillRect(w - 7, h - 7, 4, 4);
 
   return c;
 }
+
+const WEAPON_ICONS_SVG = [
+  // 0: Dual Blades
+  `<svg class="wep-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19L19 5M15 5h4v4M19 19L5 5M9 5H5v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>`,
+  // 1: Thunder Spear
+  `<svg class="wep-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20L17 7M13 6l5-1-1 5M7 13l4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>`,
+  // 2: Greatblade
+  `<svg class="wep-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19l3-3m0 0l10-12 1 3-9 11-2-2zm-1-1l3 3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>`,
+];
 
 export function initHUD(handlers = {}) {
   const hudEl = document.getElementById('hud');
@@ -229,6 +252,7 @@ export function initHUD(handlers = {}) {
       <div class="boss-bar-frame">
         <div id="boss-hp-trail" class="boss-hp-trail"></div>
         <div id="boss-hp-fill" class="boss-hp-fill"></div>
+        <div class="boss-phase-mark" title="PHASE 2 狂乱覚醒ライン (50%)"></div>
         <div class="boss-bar-ticks"></div>
       </div>
     </div>
@@ -262,16 +286,16 @@ export function initHUD(handlers = {}) {
       <div id="killfeed"></div>
     </div>
 
-    <!-- Center Voxel Diegetic ODM Reticle -->
+    <!-- Center Precision Avionics ODM Reticle -->
     <div id="odm-reticle">
       <svg class="reticle-svg" viewBox="0 0 120 120" aria-hidden="true">
-        <polyline id="ret-l" class="ret-arc" points="40,26 24,26 24,94 40,94" />
-        <polyline id="ret-r" class="ret-arc" points="80,26 96,26 96,94 80,94" />
-        <line class="ret-tick" x1="60" y1="42" x2="60" y2="50" />
-        <line class="ret-tick" x1="60" y1="70" x2="60" y2="78" />
-        <line class="ret-tick" x1="42" y1="60" x2="50" y2="60" />
-        <line class="ret-tick" x1="70" y1="60" x2="78" y2="60" />
-        <rect id="ret-dot" class="ret-dot" x="57" y="57" width="6" height="6" />
+        <path id="ret-l" class="ret-arc" d="M 43 27 A 36 36 0 0 0 43 93" />
+        <path id="ret-r" class="ret-arc" d="M 77 27 A 36 36 0 0 1 77 93" />
+        <line class="ret-tick" x1="60" y1="44" x2="60" y2="51" />
+        <line class="ret-tick" x1="60" y1="69" x2="60" y2="76" />
+        <line class="ret-tick" x1="44" y1="60" x2="51" y2="60" />
+        <line class="ret-tick" x1="69" y1="60" x2="76" y2="60" />
+        <circle id="ret-dot" class="ret-dot" cx="60" cy="60" r="2.6" />
       </svg>
       <div id="ret-dist" class="ret-dist"></div>
     </div>
@@ -329,11 +353,11 @@ export function initHUD(handlers = {}) {
 
     ${reviveMarkersHtml}
 
-    <!-- Bottom-Left Square Voxel Radar & Vitality -->
+    <!-- Bottom-Left Circular Tactical Radar & Vitality -->
     <div id="bottom-left-wrap">
       <div id="radar-frame">
-        <canvas id="radar" width="140" height="140"></canvas>
-        <div class="radar-label">VOX-RADAR</div>
+        <canvas id="radar" width="144" height="144"></canvas>
+        <div class="radar-label">RADAR</div>
       </div>
       <div id="hp-panel" class="hud-plate">
         <div class="plate-inner hp-inner">
@@ -374,6 +398,7 @@ export function initHUD(handlers = {}) {
           (w) => `
           <button id="wep-slot-${w.idx}" class="wep-card" type="button" data-weapon="${w.idx}">
             <span class="wep-key">${w.key}</span>
+            ${WEAPON_ICONS_SVG[w.idx] || ''}
             <div class="wep-body">
               <span class="wep-name">${w.shortName}</span>
               <span id="wep-sub-${w.idx}" class="wep-sub">${w.idx === 1 ? '6 / 6' : w.idx === 2 ? '重斬撃' : '高速連撃'}</span>
@@ -521,7 +546,7 @@ export function initHUD(handlers = {}) {
 
   const radarCanvas = document.getElementById('radar');
   radarCtx = radarCanvas ? radarCanvas.getContext('2d') : null;
-  radarBgCanvas = buildRadarBackdrop(140, 140);
+  radarBgCanvas = buildRadarBackdrop(144, 144);
 
   els.btnQuality?.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -556,38 +581,42 @@ function drawVoxelRadar(state) {
   lastRadarDrawMs = now;
 
   const ctx = radarCtx;
-  const w = 140;
-  const h = 140;
-  const cx = 70;
-  const cy = 70;
-  const half = 66;
+  const w = 144;
+  const h = 144;
+  const cx = 72;
+  const cy = 72;
+  const half = 65;
   const range = 165;
   const scale = half / range;
 
+  ctx.clearRect(0, 0, w, h);
   if (radarBgCanvas) {
     ctx.drawImage(radarBgCanvas, 0, 0);
-  } else {
-    ctx.fillStyle = '#0d1420';
-    ctx.fillRect(0, 0, w, h);
   }
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, half + 2, 0, Math.PI * 2);
+  ctx.clip();
 
   const px = state.player.x;
   const pz = state.player.z;
   const sinY = Math.sin(state.camYaw);
   const cosY = Math.cos(state.camYaw);
 
+  // Outer wall ring
   const wallDx = -px;
   const wallDz = -pz;
   const wallRgt = wallDx * cosY - wallDz * sinY;
   const wallFwd = -wallDx * sinY - wallDz * cosY;
-  ctx.strokeStyle = 'rgba(247, 201, 72, 0.34)';
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = 'rgba(242, 196, 90, 0.30)';
+  ctx.lineWidth = 1.4;
   ctx.beginPath();
   ctx.arc(cx + wallRgt * scale, cy - wallFwd * scale, CITY_R * scale, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Building voxel blocks
-  ctx.fillStyle = 'rgba(130, 165, 205, 0.24)';
+  // Building silhouettes
+  ctx.fillStyle = 'rgba(130, 175, 220, 0.16)';
   const buildings = state.buildings;
   const rangeSq = range * range;
   for (let i = 0; i < buildings.length; i++) {
@@ -598,14 +627,27 @@ function drawVoxelRadar(state) {
     if (bx * bx + bz * bz > rangeSq) continue;
     const rgt = bx * cosY - bz * sinY;
     const fwd = -bx * sinY - bz * cosY;
-    const rx = Math.round(cx + rgt * scale);
-    const ry = Math.round(cy - fwd * scale);
-    const bw = Math.max(3, Math.round((b.maxX - b.minX) * scale));
-    const bh = Math.max(3, Math.round((b.maxZ - b.minZ) * scale));
-    ctx.fillRect(rx - (bw >> 1), ry - (bh >> 1), bw, bh);
+    const rx = cx + rgt * scale;
+    const ry = cy - fwd * scale;
+    const bw = Math.max(2.5, (b.maxX - b.minX) * scale);
+    const bh = Math.max(2.5, (b.maxZ - b.minZ) * scale);
+    ctx.fillRect(rx - bw * 0.5, ry - bh * 0.5, bw, bh);
   }
 
-  // Resupply spots (emerald voxel squares)
+  // Helper to clamp radar blips onto circular rim cleanly
+  const maxR = half - 5;
+  const clampBlip = (rgt, fwd) => {
+    let bx = rgt * scale;
+    let by = -fwd * scale;
+    const len = Math.hypot(bx, by);
+    if (len > maxR) {
+      bx = (bx / len) * maxR;
+      by = (by / len) * maxR;
+    }
+    return [cx + bx, cy + by];
+  };
+
+  // Resupply outposts (emerald glowing dots)
   const spots = state.resupplySpots;
   for (let i = 0; i < spots.length; i++) {
     const s = spots[i];
@@ -613,62 +655,58 @@ function drawVoxelRadar(state) {
     const dz = s.z - pz;
     const rgt = dx * cosY - dz * sinY;
     const fwd = -dx * sinY - dz * cosY;
-    const rx = Math.round(cx + rgt * scale);
-    const ry = Math.round(cy - fwd * scale);
-    if (rx < 4 || rx > w - 4 || ry < 4 || ry > h - 4) continue;
-    ctx.fillStyle = '#070a0f';
-    ctx.fillRect(rx - 4, ry - 4, 8, 8);
-    ctx.fillStyle = '#30e88e';
-    ctx.fillRect(rx - 3, ry - 3, 6, 6);
+    const rx = cx + rgt * scale;
+    const ry = cy - fwd * scale;
+    if (Math.hypot(rx - cx, ry - cy) > maxR) continue;
+    ctx.fillStyle = '#2ee59d';
+    ctx.beginPath();
+    ctx.arc(rx, ry, 2.8, 0, Math.PI * 2);
+    ctx.fill();
   }
 
-  // AI Squadmates (alive = role-colored blips; downed = pulsing emerald/gold REVIVE cross!)
+  // AI Squadmates
   const allies = state.allies || [];
-  const maxBox = half - 5;
   const pulseCross = Math.sin((state.elapsedTime || 0) * 8) > 0;
   for (let i = 0; i < allies.length; i++) {
     const a = allies[i];
     const dx = a.x - px;
     const dz = a.z - pz;
-    const rgt = dx * cosY - dz * sinY;
-    const fwd = -dx * sinY - dz * cosY;
-    const rx = Math.round(Math.max(cx - maxBox, Math.min(cx + maxBox, cx + rgt * scale)));
-    const ry = Math.round(Math.max(cy - maxBox, Math.min(cy + maxBox, cy - fwd * scale)));
+    const [rx, ry] = clampBlip(dx * cosY - dz * sinY, -dx * sinY - dz * cosY);
     if (a.downed) {
-      ctx.fillStyle = pulseCross ? '#30e88e' : '#f7c948';
+      ctx.fillStyle = pulseCross ? '#2ee59d' : '#f2c45a';
       ctx.fillRect(rx - 1, ry - 4, 2, 8);
       ctx.fillRect(rx - 4, ry - 1, 8, 2);
     } else {
-      ctx.fillStyle = '#070a0f';
-      ctx.fillRect(rx - 3, ry - 3, 6, 6);
-      ctx.fillStyle = `#${(a.accent || 0x2ad4ff).toString(16).padStart(6, '0')}`;
-      ctx.fillRect(rx - 2, ry - 2, 4, 4);
+      ctx.fillStyle = `#${(a.accent || 0x38d9ff).toString(16).padStart(6, '0')}`;
+      ctx.beginPath();
+      ctx.arc(rx, ry, 2.8, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 
-  // Remote Online Human Players on VOX-RADAR!
+  // Online Human Players
   if (state.net?.active && state.remotePlayers?.size > 0) {
     state.remotePlayers.forEach((rp) => {
       const dx = rp.x - px;
       const dz = rp.z - pz;
-      const rgt = dx * cosY - dz * sinY;
-      const fwd = -dx * sinY - dz * cosY;
-      const rx = Math.round(Math.max(cx - maxBox, Math.min(cx + maxBox, cx + rgt * scale)));
-      const ry = Math.round(Math.max(cy - maxBox, Math.min(cy + maxBox, cy - fwd * scale)));
+      const [rx, ry] = clampBlip(dx * cosY - dz * sinY, -dx * sinY - dz * cosY);
       if (rp.downed) {
-        ctx.fillStyle = pulseCross ? '#30e88e' : '#f7c948';
+        ctx.fillStyle = pulseCross ? '#2ee59d' : '#f2c45a';
         ctx.fillRect(rx - 1, ry - 4, 2, 8);
         ctx.fillRect(rx - 4, ry - 1, 8, 2);
       } else {
-        ctx.fillStyle = '#070a0f';
-        ctx.fillRect(rx - 4, ry - 4, 8, 8);
-        ctx.fillStyle = `#${(rp.color || 0xf7c948).toString(16).padStart(6, '0')}`;
-        ctx.fillRect(rx - 3, ry - 3, 6, 6);
+        ctx.fillStyle = `#${(rp.color || 0xf2c45a).toString(16).padStart(6, '0')}`;
+        ctx.beginPath();
+        ctx.arc(rx, ry, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1;
+        ctx.stroke();
       }
     });
   }
 
-  // Titans & Towering Boss Colossi
+  // Titans & Boss Colossi (crisp diamond markers)
   const lockedTitan = state.lockState?.active ? state.lockState.titan : null;
   const titans = state.titans;
   for (let i = 0; i < titans.length; i++) {
@@ -676,41 +714,51 @@ function drawVoxelRadar(state) {
     if (!t.alive) continue;
     const dx = t.x - px;
     const dz = t.z - pz;
-    const rgt = dx * cosY - dz * sinY;
-    const fwd = -dx * sinY - dz * cosY;
-    const rx = Math.round(Math.max(cx - maxBox, Math.min(cx + maxBox, cx + rgt * scale)));
-    const ry = Math.round(Math.max(cy - maxBox, Math.min(cy + maxBox, cy - fwd * scale)));
+    const [rx, ry] = clampBlip(dx * cosY - dz * sinY, -dx * sinY - dz * cosY);
 
     if (t.isBoss) {
-      ctx.fillStyle = '#070a0f';
-      ctx.fillRect(rx - 6, ry - 6, 12, 12);
-      ctx.fillStyle = '#f2385a';
-      ctx.fillRect(rx - 5, ry - 5, 10, 10);
-      ctx.fillStyle = '#f7c948';
-      ctx.fillRect(rx - 3, ry - 3, 6, 6);
+      ctx.fillStyle = '#ff3b5c';
+      ctx.beginPath();
+      ctx.moveTo(rx, ry - 6.5);
+      ctx.lineTo(rx + 6.5, ry);
+      ctx.lineTo(rx, ry + 6.5);
+      ctx.lineTo(rx - 6.5, ry);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#ffe184';
+      ctx.beginPath();
+      ctx.arc(rx, ry, 2.3, 0, Math.PI * 2);
+      ctx.fill();
     } else {
-      ctx.fillStyle = '#070a0f';
-      ctx.fillRect(rx - 4, ry - 4, 8, 8);
-      ctx.fillStyle = t.kind === 'abnormal' ? '#ff8c2e' : '#f2385a';
-      ctx.fillRect(rx - 3, ry - 3, 6, 6);
+      ctx.fillStyle = t.kind === 'abnormal' ? '#ff9438' : '#ff4d6a';
+      ctx.beginPath();
+      ctx.arc(rx, ry, 3.0, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     if (t === lockedTitan) {
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(rx - 7, ry - 7, 14, 14);
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(rx, ry, 8.5, 0, Math.PI * 2);
+      ctx.stroke();
     }
   }
 
-  // Player voxel chevron at center
-  ctx.fillStyle = '#070a0f';
-  ctx.fillRect(cx - 4, cy - 5, 8, 10);
-  ctx.fillStyle = '#2ad4ff';
-  ctx.fillRect(cx - 1, cy - 5, 2, 2);
-  ctx.fillRect(cx - 2, cy - 3, 4, 2);
-  ctx.fillRect(cx - 3, cy - 1, 6, 3);
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(cx - 1, cy - 2, 2, 3);
+  // Sleek Player Chevron Arrow at center
+  ctx.fillStyle = '#38d9ff';
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - 6.5);
+  ctx.lineTo(cx + 4.8, cy + 4.5);
+  ctx.lineTo(cx, cy + 2.0);
+  ctx.lineTo(cx - 4.8, cy + 4.5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  ctx.restore();
 }
 
 export function updateFpsDisplay(fps) {
@@ -833,6 +881,7 @@ export function updateHUD(state, spdKmh, camera) {
   if (uiCache.atkMulText !== atkTxt) {
     uiCache.atkMulText = atkTxt;
     els.atkMul.textContent = atkTxt;
+    els.atkMul.classList.toggle('tier-low', slashMul < 0.65);
     els.atkMul.classList.toggle('tier-high', slashMul >= 1.5 && slashMul < 2.6);
     els.atkMul.classList.toggle('tier-max', slashMul >= 2.6);
   }
@@ -1074,9 +1123,11 @@ export function updateBossHUD(titanOrList) {
   bossHpPct = pct;
 
   const shortTitle =
-    bosses.length > 1
-      ? `双璧超巨像 (${bosses.length}体)`
-      : (bosses[0].name || '超巨像').split('//')[0].trim();
+    bosses.length >= 3
+      ? `三巨像連合 (${bosses.length}体)`
+      : bosses.length === 2
+        ? `双璧超巨像 (2体)`
+        : (bosses[0].name || '超巨像').split('//')[0].trim();
 
   els.bossName.textContent = shortTitle;
   els.bossHpFill.style.width = `${pct.toFixed(1)}%`;
@@ -1084,17 +1135,21 @@ export function updateBossHUD(titanOrList) {
     bossTrailPct = pct;
     els.bossHpTrail.style.width = `${pct.toFixed(1)}%`;
   }
-  els.bossHpText.textContent = `${Math.ceil(totalHp)} / ${Math.ceil(totalMax)}`;
+  els.bossHpText.textContent = `${Math.ceil(totalHp).toLocaleString()} / ${Math.ceil(totalMax).toLocaleString()}`;
 
   const anyEnraged = bosses.some((b) => b.enraged || b.phase >= 2);
+  const anyGuarded = bosses.some((b) => b.napeGuarded);
   if (anyEnraged) {
-    els.bossTag.textContent = anyArmored ? 'P2 狂乱・装甲' : 'P2 狂乱覚醒';
+    els.bossTag.textContent = anyArmored ? 'PHASE 2 · 狂乱装甲' : 'PHASE 2 · 狂乱覚醒';
     els.bossTag.classList.add('broken');
-  } else if (bosses.some((b) => b.kind === 'armored')) {
-    els.bossTag.textContent = anyArmored ? 'P1 ARMOR' : 'P1 EXPOSED';
+  } else if (anyGuarded) {
+    els.bossTag.textContent = 'うなじ硬質化中';
+    els.bossTag.classList.remove('broken');
+  } else if (bosses.some((b) => b.kind === 'armored' || b.kind === 'warhammer')) {
+    els.bossTag.textContent = anyArmored ? 'PHASE 1 · 硬質装甲' : 'PHASE 1 · 装甲破壊';
     els.bossTag.classList.toggle('broken', !anyArmored);
   } else {
-    els.bossTag.textContent = 'P1 COLOSSUS';
+    els.bossTag.textContent = 'PHASE 1 · COLOSSUS';
     els.bossTag.classList.remove('broken');
   }
 }

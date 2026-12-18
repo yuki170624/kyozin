@@ -15,17 +15,24 @@ export function fmtTime(sec) {
 export function initScreens(handlers = {}) {
   cachedHandlers = handlers;
 
-  // 1. Title Screen — Direct Voxel Squad Boss Raid Selection (Zero Leveling / Forge Grind!)
+  // 1. Title Screen — Sleek AAA Tactical Command Overlay + Open 3D Showcase
   const titleEl = document.getElementById('title-screen');
   if (titleEl) {
-    const raidCardsHtml = STAGE_DEFS.map(
-      (st) => `
+    const raidCardsHtml = STAGE_DEFS.map((st) => {
+      const totalHp = (st.bosses || []).reduce((acc, b) => acc + (b.hp || 0), 0);
+      const bossCount = (st.bosses || []).length;
+      const diffStars = st.id >= 7 ? '★★★★★' : st.id >= 6 ? '★★★★☆' : st.id >= 4 ? '★★★☆☆' : '★★☆☆☆';
+      return `
       <button class="raid-select-btn ${st.id === 1 ? 'selected' : ''}" type="button" data-stage="${st.id}">
-        <div class="raid-btn-code">${st.code}</div>
+        <div class="raid-btn-top">
+          <span class="raid-btn-code">${st.code}</span>
+          <span class="raid-btn-stars">${diffStars}</span>
+        </div>
         <div class="raid-btn-name">${st.name}</div>
+        <div class="raid-btn-meta">HP ${totalHp.toLocaleString()}${bossCount > 1 ? ` · ${bossCount}体` : ''}</div>
       </button>
-    `
-    ).join('');
+    `;
+    }).join('');
 
     const squadPillsHtml = SQUAD_ROSTER.map(
       (m) => `
@@ -42,37 +49,39 @@ export function initScreens(handlers = {}) {
         <div class="title-left">
           <div class="title-eyebrow">
             <span class="eyebrow-bar"></span>
-            <span class="eyebrow-text">VOXEL SQUAD RAID // 3D 立体機動アクション</span>
+            <span class="eyebrow-text">SURVEY CORPS // TACTICAL ODM RAID SYSTEM</span>
           </div>
 
           <div class="title-logo-wrap">
             <h1 class="title-logo">
               <span class="logo-aero">AERO</span><span class="logo-slash">//</span><span class="logo-slayer">SLAYER</span>
             </h1>
-            <div class="title-jp-sub">調査兵団精鋭分隊 — 超巨像協力討伐戦</div>
+            <div class="title-jp-sub">調査兵団精鋭分隊 — 超巨像協力討伐作戦</div>
           </div>
 
           <div class="title-meta-card">
             <div class="raid-picker-head">
-              <span class="meta-tag">討伐対象</span>
+              <span class="meta-tag">OPERATION</span>
               <span id="title-stage-sub" class="meta-sub">${STAGE_DEFS[0].sub}</span>
             </div>
             <div id="title-raid-grid" class="title-raid-grid">${raidCardsHtml}</div>
-            <div class="squad-preview-row">
-              <span class="meta-tag">同行分隊</span>
-              <div class="squad-preview-list">${squadPillsHtml}</div>
-            </div>
-            <div class="meta-row">
-              <span class="meta-tag">最速記録</span>
-              <span id="title-record-label" class="meta-val accent-cyan">未記録 — 分隊で超巨像を討伐せよ</span>
+            <div class="title-meta-footer">
+              <div class="squad-preview-row">
+                <span class="meta-tag">SQUAD</span>
+                <div class="squad-preview-list">${squadPillsHtml}</div>
+              </div>
+              <div class="meta-row">
+                <span class="meta-tag">RECORD</span>
+                <span id="title-record-label" class="meta-val accent-cyan">未記録 — 分隊で超巨像を討伐せよ</span>
+              </div>
             </div>
           </div>
 
           <div class="title-cta-stack">
             <div class="title-cta-row">
               <button id="btn-title-start" class="btn-cta-primary" type="button">
-                <span class="btn-cta-main">分隊出撃する!!</span>
-                <span class="btn-cta-sub">SOLO + AI SQUAD</span>
+                <span class="btn-cta-main">分隊出撃する</span>
+                <span class="btn-cta-sub">SOLO + AI SQUAD DEPLOY</span>
               </button>
               <button id="btn-title-online" class="btn-cta-online" type="button">
                 <span class="btn-cta-main">オンライン協力</span>
