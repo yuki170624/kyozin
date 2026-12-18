@@ -1617,6 +1617,154 @@ body {
   transform: translateX(14px);
 }
 
+/* Real-Time AAA Style Rank Meter */
+.style-card {
+  width: 196px;
+  padding: 8px 12px;
+  background: var(--panel-bg);
+  border: 1px solid var(--line-subtle);
+  border-right: 3px solid var(--gold);
+  border-radius: 4px;
+  box-shadow: var(--shadow-soft);
+  opacity: 0;
+  transform: translateX(18px);
+  pointer-events: none;
+  transition: opacity 180ms ease, transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.style-card.active {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.style-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+
+.style-rank {
+  font-family: var(--font-display);
+  font-style: italic;
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 0.85;
+  letter-spacing: 0.02em;
+}
+
+.st-D { color: #94a3b8; }
+.st-C { color: #67e8f9; }
+.st-B { color: #38d9ff; }
+.st-A { color: #2ee59d; }
+.st-S { color: #f2c45a; }
+.st-SS { color: #ff9438; }
+.st-SSS {
+  background: linear-gradient(135deg, #fff1b8 0%, #f2c45a 45%, #ff3b5c 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.style-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+}
+
+.style-title {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--gold-hi);
+}
+
+.style-combo {
+  font-family: var(--font-display);
+  font-style: italic;
+  font-size: 16px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.style-track {
+  height: 4px;
+  background: rgba(6, 10, 18, 0.9);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.style-bar-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--cyan), var(--gold), var(--crimson));
+  transition: width 80ms linear;
+}
+
+.style-action {
+  margin-top: 4px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--cyan-hi);
+  text-align: right;
+  min-height: 12px;
+}
+
+/* Precision Reticle Hit-Marker & 3D Damage Direction Arc */
+.hit-marker {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 44px;
+  height: 44px;
+  transform: translate(-50%, -50%) scale(0.75);
+  stroke: var(--cyan-hi);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 90ms ease-out, transform 90ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.hit-marker.active {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+.hit-marker.crit {
+  stroke: var(--gold-hi);
+  stroke-width: 3.4;
+  transform: translate(-50%, -50%) scale(1.24);
+}
+
+.hit-marker.deflect {
+  stroke: #94a3b8;
+  stroke-width: 2;
+  transform: translate(-50%, -50%) scale(0.85);
+}
+
+.hit-dir-ring {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 176px;
+  height: 176px;
+  transform: translate(-50%, -50%);
+  color: rgba(255, 59, 92, 0.92);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 240ms ease-out;
+}
+
+.hit-dir-ring.active {
+  opacity: 1;
+}
+
 /* =========================================================
    CENTER AVIONICS ODM RETICLE, SWEET-SPOT & 3D LOCK-ON
    ========================================================= */

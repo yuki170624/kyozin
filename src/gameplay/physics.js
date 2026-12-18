@@ -520,7 +520,7 @@ export function fireWire(side, state, camera, audio, vfx) {
     vfx?.spawnAnchorSpark?.(hit.point.clone());
   }
 
-  // Crisp initial winch snap impulse for instant tactile feedback
+  // Crisp initial winch snap impulse + hip launch gas puff for instant tactile feedback!
   _toAnchor.copy(hit.point).sub(_hipPos);
   const d = _toAnchor.length();
   if (d > 1.0) {
@@ -530,6 +530,9 @@ export function fireWire(side, state, camera, audio, vfx) {
     P.vy += _toAnchor.y * impulse + (P.onGround ? 3.2 : 0.8);
     P.vz += _toAnchor.z * impulse;
     if (P.onGround && _toAnchor.y > -0.1) P.onGround = false;
+    // Small pressurized winch exhaust puff at the scout's hips on wire launch
+    _gasBack.set(-_toAnchor.x, -_toAnchor.y, -_toAnchor.z);
+    vfx?.spawnGasTrail?.(new THREE.Vector3(P.x, P.y + 1.0, P.z), _gasBack.clone());
   }
 
   return true;

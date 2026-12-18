@@ -1293,8 +1293,9 @@ export function createVFXSystem(scene, texLib, shaders) {
       );
     }
 
-    // Tiny crisp flash ring at anchor point
-    spawnRing(_v0, 0xffe488, 0.18, 1.35, 0.16, 0.9, Math.random() * Math.PI, Math.random() * Math.PI, 0);
+    // Crisp double impact flash rings (gold piton spark + cyan kinetic shock!)
+    spawnRing(_v0, 0xffe488, 0.16, 1.45, 0.16, 0.92, Math.random() * Math.PI, Math.random() * Math.PI, 0);
+    spawnRing(_v0, 0x62e6ff, 0.12, 1.95, 0.13, 0.65, Math.random() * Math.PI, Math.random() * Math.PI, 0);
 
     // Subtle stone chip dust puffs
     for (let i = 0; i < 3; i++) {

@@ -79,20 +79,27 @@ function makeBox(w, h, d, mat, x = 0, y = 0, z = 0, cast = false) {
 
 function createWireAnchorGroup(metalMat, tipMat, glowMat) {
   const anchor = new THREE.Group();
-  anchor.add(makeBox(0.11, 0.11, 0.22, metalMat, 0, 0, 0));
-  anchor.add(makeBox(0.08, 0.08, 0.22, tipMat, 0, 0, 0.16));
+  // Heavy steel piton collar + razor arrowhead tip
+  anchor.add(makeBox(0.11, 0.11, 0.24, metalMat, 0, 0, 0));
+  anchor.add(makeBox(0.075, 0.075, 0.28, tipMat, 0, 0, 0.20));
 
-  const prongGeo = new THREE.BoxGeometry(0.04, 0.04, 0.20);
+  // 4 articulated grapple prongs that snap open on impact!
+  const prongGeo = new THREE.BoxGeometry(0.036, 0.036, 0.24);
+  const prongs = [];
   for (let i = 0; i < 4; i++) {
     const angle = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
+    const holder = new THREE.Group();
+    holder.rotation.z = angle;
     const p = new THREE.Mesh(prongGeo, metalMat);
-    p.position.set(Math.cos(angle) * 0.08, Math.sin(angle) * 0.08, -0.02);
-    p.rotation.z = angle;
-    p.rotation.x = 0.55;
-    anchor.add(p);
+    p.position.set(0.07, 0, -0.02);
+    p.rotation.y = -0.52;
+    holder.add(p);
+    anchor.add(holder);
+    prongs.push(p);
   }
+  anchor.userData.prongs = prongs;
 
-  const sparkRing = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.06), glowMat);
+  const sparkRing = new THREE.Mesh(new THREE.RingGeometry(0.14, 0.28, 12), glowMat);
   sparkRing.visible = false;
   anchor.add(sparkRing);
   anchor.userData.sparkRing = sparkRing;
@@ -101,8 +108,9 @@ function createWireAnchorGroup(metalMat, tipMat, glowMat) {
 }
 
 function createSteelWireMesh(wireMat) {
-  const segs = 12;
-  const geo = new THREE.CylinderGeometry(0.024, 0.024, 1.0, 4, segs, false);
+  // 24 lengthwise segments for silky catenary sag, 3D spiral whip wave & high-tension vibration!
+  const segs = 24;
+  const geo = new THREE.CylinderGeometry(0.022, 0.022, 1.0, 5, segs, false);
   geo.translate(0, 0.5, 0);
   const basePos = new Float32Array(geo.attributes.position.array);
   geo.userData.basePos = basePos;
@@ -175,17 +183,38 @@ export function createScoutModel(scene, texLib = {}) {
     roughness: 0.25,
   });
 
-  const wireMat = new THREE.MeshStandardMaterial({
-    color: 0xdce6f2,
-    emissive: 0x456078,
+  const wireMatL = new THREE.MeshStandardMaterial({
+    color: 0xe6f0fa,
+    emissive: 0x3b6080,
     emissiveIntensity: 0.55,
-    roughness: 0.22,
-    metalness: 0.92,
+    roughness: 0.18,
+    metalness: 0.95,
   });
+  const wireMatR = wireMatL.clone();
   const anchorGlowMat = new THREE.MeshBasicMaterial({
     color: 0xfff0b0,
     transparent: true,
     opacity: 0.9,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const muzzleFlashMatL = new THREE.MeshBasicMaterial({
+    color: 0x8cf4ff,
+    transparent: true,
+    opacity: 0.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const muzzleFlashMatR = muzzleFlashMatL.clone();
+  const gasGaugeMat = new THREE.MeshBasicMaterial({
+    color: 0x38d9ff,
+  });
+  const bladeTrailMat = new THREE.MeshBasicMaterial({
+    color: 0x9cf0ff,
+    transparent: true,
+    opacity: 0.0,
+    side: THREE.DoubleSide,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
@@ -277,6 +306,11 @@ export function createScoutModel(scene, texLib = {}) {
 
   const winchL = new THREE.Object3D();
   const winchR = new THREE.Object3D();
+  let winchDrumL = null;
+  let winchDrumR = null;
+  let muzzleFlashL = null;
+  let muzzleFlashR = null;
+  const gasGaugeBars = [];
 
   for (const side of [-1, 1]) {
     const hipPack = new THREE.Group();
@@ -284,33 +318,74 @@ export function createScoutModel(scene, texLib = {}) {
     hipPack.rotation.set(0.32, side * 0.08, side * 0.08);
     odmGroup.add(hipPack);
 
-    // Blocky angular blade holster box
-    hipPack.add(makeBox(0.11, 0.16, 0.72, odmBoxMat, 0, 0, 0.08, true));
+    // Precision angular blade holster housing + brass clamps
+    hipPack.add(makeBox(0.11, 0.16, 0.74, odmBoxMat, 0, 0, 0.08, true));
+    hipPack.add(makeBox(0.125, 0.03, 0.10, brassMat, 0, 0.02, -0.14));
+    hipPack.add(makeBox(0.125, 0.03, 0.10, brassMat, 0, 0.02, 0.24));
     // Spare blade steel tips peeking out
-    hipPack.add(makeBox(0.08, 0.11, 0.08, steelMat, 0, 0, -0.29));
-    // Silver gas canister block mounted above holster
-    hipPack.add(makeBox(0.09, 0.09, 0.52, steelMat, side * 0.04, 0.10, 0.10));
-    // Winch barrel nozzle
-    hipPack.add(makeBox(0.07, 0.07, 0.14, odmDarkMat, side * 0.05, 0.08, -0.20));
+    hipPack.add(makeBox(0.08, 0.11, 0.09, steelMat, 0, 0, -0.30));
+
+    // Pressurized cylindrical gas canister mounted above holster + live pressure LED bar
+    const canister = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.046, 0.54, 8), steelMat);
+    canister.rotation.x = Math.PI * 0.5;
+    canister.position.set(side * 0.04, 0.105, 0.10);
+    hipPack.add(canister);
+    hipPack.add(makeBox(0.055, 0.055, 0.06, brassMat, side * 0.04, 0.105, -0.18));
+
+    const gaugeBar = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.016, 0.34), gasGaugeMat);
+    gaugeBar.position.set(side * 0.082, 0.105, 0.10);
+    hipPack.add(gaugeBar);
+    gasGaugeBars.push(gaugeBar);
+
+    // Spinning steel wire winch reel drum + barrel nozzle + firing muzzle flash!
+    const drum = new THREE.Group();
+    drum.position.set(side * 0.055, 0.06, -0.11);
+    drum.add(makeBox(0.075, 0.075, 0.075, odmDarkMat));
+    drum.add(makeBox(0.088, 0.024, 0.088, brassMat));
+    hipPack.add(drum);
+    if (side < 0) winchDrumL = drum;
+    else winchDrumR = drum;
+
+    hipPack.add(makeBox(0.065, 0.065, 0.15, odmDarkMat, side * 0.05, 0.08, -0.21));
+    hipPack.add(makeBox(0.042, 0.042, 0.05, brassMat, side * 0.05, 0.08, -0.29));
+
+    const flash = new THREE.Mesh(
+      new THREE.ConeGeometry(0.11, 0.42, 6).rotateX(-Math.PI * 0.5),
+      side < 0 ? muzzleFlashMatL : muzzleFlashMatR
+    );
+    flash.position.set(side * 0.05, 0.08, -0.44);
+    flash.visible = false;
+    hipPack.add(flash);
+    if (side < 0) muzzleFlashL = flash;
+    else muzzleFlashR = flash;
 
     const wNode = side < 0 ? winchL : winchR;
-    wNode.position.set(side * 0.05, 0.08, -0.28);
+    wNode.position.set(side * 0.05, 0.08, -0.30);
     hipPack.add(wNode);
   }
 
-  // Lower-Back ODM Turbine Housing + Spinning Voxel Rotor + Voxel Boost Plume
+  // Lower-Back ODM Turbine Housing + Counter-Rotating Rotor + Side Attitude Thrusters + Mach Boost Plume!
   const turbineGroup = new THREE.Group();
   turbineGroup.position.set(0, 0.04, 0.22);
   odmGroup.add(turbineGroup);
 
-  turbineGroup.add(makeBox(0.24, 0.20, 0.18, odmDarkMat, 0, 0, 0, true));
-  turbineGroup.add(makeBox(0.16, 0.16, 0.06, brassMat, 0, 0, 0.09));
+  turbineGroup.add(makeBox(0.26, 0.21, 0.18, odmDarkMat, 0, 0, 0, true));
+  turbineGroup.add(makeBox(0.18, 0.18, 0.06, brassMat, 0, 0, 0.09));
+  // Twin angled attitude-control thruster pods
+  turbineGroup.add(makeBox(0.07, 0.07, 0.12, odmBoxMat, -0.15, 0.02, 0.04));
+  turbineGroup.add(makeBox(0.07, 0.07, 0.12, odmBoxMat, 0.15, 0.02, 0.04));
 
   const turbineFan = new THREE.Group();
   turbineFan.position.set(0, 0, 0.13);
-  turbineFan.add(makeBox(0.15, 0.04, 0.03, steelMat));
-  turbineFan.add(makeBox(0.04, 0.15, 0.03, steelMat));
+  turbineFan.add(makeBox(0.16, 0.036, 0.028, steelMat));
+  turbineFan.add(makeBox(0.036, 0.16, 0.028, steelMat));
   turbineGroup.add(turbineFan);
+
+  const turbineFanInner = new THREE.Group();
+  turbineFanInner.position.set(0, 0, 0.145);
+  turbineFanInner.add(makeBox(0.11, 0.024, 0.022, brassMat));
+  turbineFanInner.add(makeBox(0.024, 0.11, 0.022, brassMat));
+  turbineGroup.add(turbineFanInner);
 
   const jetOuterMat = new THREE.MeshBasicMaterial({
     color: 0x38d8ff,
@@ -329,22 +404,49 @@ export function createScoutModel(scene, texLib = {}) {
   const gasJetGroup = new THREE.Group();
   gasJetGroup.position.set(0, 0, 0.18);
   gasJetGroup.visible = false;
-  const jetOuter = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 1.35), jetOuterMat);
-  jetOuter.position.z = 0.68;
-  const jetInner = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 0.85), jetInnerMat);
-  jetInner.position.z = 0.44;
-  gasJetGroup.add(jetOuter, jetInner);
+  const jetOuter = new THREE.Mesh(new THREE.ConeGeometry(0.14, 1.55, 8).rotateX(Math.PI * 0.5), jetOuterMat);
+  jetOuter.position.z = 0.78;
+  const jetInner = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.96, 6).rotateX(Math.PI * 0.5), jetInnerMat);
+  jetInner.position.z = 0.48;
+  // Twin Mach shock-diamond rings inside the supersonic plume!
+  const jetRing1 = new THREE.Mesh(new THREE.RingGeometry(0.08, 0.14, 10), jetInnerMat);
+  jetRing1.position.z = 0.36;
+  const jetRing2 = new THREE.Mesh(new THREE.RingGeometry(0.06, 0.11, 10), jetOuterMat);
+  jetRing2.position.z = 0.82;
+  gasJetGroup.add(jetOuter, jetInner, jetRing1, jetRing2);
   turbineGroup.add(gasJetGroup);
+
+  // Side attitude-thruster puff cones (fire during lateral banking & aerial barrel rolls!)
+  const sideJetMatL = new THREE.MeshBasicMaterial({
+    color: 0x7ef2ff,
+    transparent: true,
+    opacity: 0.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const sideJetMatR = sideJetMatL.clone();
+  const sideJetL = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.62, 6).rotateZ(Math.PI * 0.5), sideJetMatL);
+  sideJetL.position.set(-0.44, 0.02, 0.08);
+  sideJetL.visible = false;
+  const sideJetR = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.62, 6).rotateZ(-Math.PI * 0.5), sideJetMatR);
+  sideJetR.position.set(0.44, 0.02, 0.08);
+  sideJetR.visible = false;
+  turbineGroup.add(sideJetL, sideJetR);
 
   // =========================================================================
   // ARTICULATED VOXEL ARMS & 3 VOXEL WEAPON MODELS
   // =========================================================================
   function buildVoxelWeaponSet(isRight) {
-    // 0: Ultrahard Voxel Blade
+    // 0: Ultrahard Voxel Blade + High-Speed Airstream Ribbon Trail!
     const wBlade = new THREE.Group();
     wBlade.add(makeBox(0.05, 0.14, 0.06, odmDarkMat, 0, -0.02, 0));
     wBlade.add(makeBox(0.035, 0.05, 0.18, odmBoxMat, 0, 0.04, -0.06));
     wBlade.add(makeBox(0.024, 0.065, 1.06, bladeGlintMat, 0, 0.04, -0.66));
+    const bladeTrail = new THREE.Mesh(new THREE.PlaneGeometry(0.11, 1.45), bladeTrailMat);
+    bladeTrail.rotation.x = Math.PI * 0.5;
+    bladeTrail.rotation.y = Math.PI * 0.5;
+    bladeTrail.position.set(0, 0.04, 0.25);
+    wBlade.add(bladeTrail);
 
     // 1: Voxel Thunder Spear
     const wSpear = new THREE.Group();
@@ -421,10 +523,10 @@ export function createScoutModel(scene, texLib = {}) {
   const legR = buildVoxelLeg(1);
 
   // =========================================================================
-  // WORLD-SPACE 3D STEEL ODM WIRES & 4-PRONGED VOXEL ANCHORS
+  // WORLD-SPACE 3D STEEL ODM WIRES & ARTICULATED 4-PRONG GRAPPLE ANCHORS
   // =========================================================================
-  const wireMeshL = createSteelWireMesh(wireMat);
-  const wireMeshR = createSteelWireMesh(wireMat);
+  const wireMeshL = createSteelWireMesh(wireMatL);
+  const wireMeshR = createSteelWireMesh(wireMatR);
   const anchorMeshL = createWireAnchorGroup(odmDarkMat, steelMat, anchorGlowMat);
   const anchorMeshR = createWireAnchorGroup(odmDarkMat, steelMat, anchorGlowMat);
   if (scene) {
@@ -448,9 +550,13 @@ export function createScoutModel(scene, texLib = {}) {
   const _origL = new THREE.Vector3();
   const _origR = new THREE.Vector3();
   const _anchorPos = new THREE.Vector3();
+  const _tipPos = new THREE.Vector3();
   const _wireDir = new THREE.Vector3();
   const _upAxis = new THREE.Vector3(0, 1, 0);
+  const _worldDown = new THREE.Vector3(0, -1, 0);
+  const _localDown = new THREE.Vector3();
   const _quat = new THREE.Quaternion();
+  const _invQuat = new THREE.Quaternion();
   const _rightVec = new THREE.Vector3();
 
   function setWeapon(idx) {
@@ -477,68 +583,162 @@ export function createScoutModel(scene, texLib = {}) {
     return { left: _origL, right: _origR, L: _origL, R: _origR };
   }
 
-  function updateWireVisual(wireState, origin, wireMesh, anchorMesh, time) {
+  function updateWireVisual(
+    wireState,
+    origin,
+    wireMesh,
+    wireMat,
+    anchorMesh,
+    muzzleMesh,
+    muzzleMat,
+    time,
+    totalSpd,
+    isOverdrive
+  ) {
     if (!wireState || !wireState.active) {
       wireMesh.visible = false;
       anchorMesh.visible = false;
+      if (muzzleMesh) muzzleMesh.visible = false;
       return;
     }
 
     _anchorPos.set(wireState.x, wireState.y, wireState.z);
     _wireDir.subVectors(_anchorPos, origin);
-    const dist = _wireDir.length();
-    if (dist < 0.08) {
+    const fullDist = _wireDir.length();
+    if (fullDist < 0.08) {
       wireMesh.visible = false;
       anchorMesh.visible = false;
+      if (muzzleMesh) muzzleMesh.visible = false;
       return;
     }
+
+    const fireAge = wireState.fireTime ? Math.max(0, time - wireState.fireTime) : 1.0;
+
+    // 1. Ultra-snappy projectile extension from hip winch to anchor point (0.075s launch!)
+    const launchDur = 0.075;
+    const launchT = fireAge < launchDur ? 1.0 - Math.pow(1.0 - fireAge / launchDur, 2.2) : 1.0;
+    const dist = Math.max(0.25, fullDist * launchT);
+    const landed = launchT >= 0.995;
 
     wireMesh.visible = true;
     anchorMesh.visible = true;
 
     wireMesh.position.copy(origin);
-    _wireDir.divideScalar(dist);
+    _wireDir.divideScalar(fullDist);
     _quat.setFromUnitVectors(_upAxis, _wireDir);
     wireMesh.quaternion.copy(_quat);
 
-    const thicknessBoost = 1.0 + Math.min(1.15, dist * 0.012);
+    // 2. Real Physical Wire Tension (0 = slack catenary sag, 1 = razor-taut high-G swing!)
+    const restLen = wireState.restLen || fullDist;
+    const stretchTension = THREE.MathUtils.clamp((fullDist - restLen + 1.8) / 4.2, 0, 1);
+    const speedTension = THREE.MathUtils.clamp((totalSpd - 16) / 36, 0, 1);
+    const tension = landed ? Math.max(stretchTension, speedTension * 0.78) : 0.15;
+
+    // 3. Tension-reactive emissive glow on steel cable (silver -> icy cyan / golden Overdrive!)
+    if (wireMat) {
+      if (isOverdrive) {
+        wireMat.emissive.setHex(0xffc94a);
+        wireMat.emissiveIntensity = 0.65 + tension * 1.15;
+      } else if (wireState.titan) {
+        wireMat.emissive.setHex(tension > 0.65 ? 0x5ef0ff : 0x3f7aa8);
+        wireMat.emissiveIntensity = 0.45 + tension * 1.1;
+      } else {
+        wireMat.emissive.setHex(tension > 0.65 ? 0x4ad8ff : 0x3a5470);
+        wireMat.emissiveIntensity = 0.35 + tension * 0.85;
+      }
+    }
+
+    const thicknessBoost = 1.0 + Math.min(1.1, dist * 0.011) + (landed ? tension * 0.22 : 0.25);
     wireMesh.scale.set(thicknessBoost, dist, thicknessBoost);
 
-    const fireAge = wireState.fireTime ? Math.max(0, time - wireState.fireTime) : 1.0;
-    const whipAmp = fireAge < 0.38 ? Math.exp(-fireAge * 9.0) * Math.min(0.42, dist * 0.02) : 0.0;
+    // 4. True 3D Gravity Catenary Sag + 2-Axis Spiral Launch Whip + High-Tension Micro-Hum!
+    _invQuat.copy(_quat).invert();
+    _localDown.copy(_worldDown).applyQuaternion(_invQuat);
+    // Remove axial component so sag acts purely perpendicular to wire axis
+    _localDown.y = 0;
+    const sagMag = landed
+      ? Math.min(0.68, dist * 0.018) * (1.0 - tension * 0.92)
+      : Math.min(0.28, dist * 0.012);
+    const whipAmp = fireAge < 0.44 ? Math.exp(-fireAge * 7.8) * Math.min(0.52, dist * 0.024) : 0.0;
+    const tautVib = landed && tension > 0.55 ? (tension - 0.55) * 0.045 : 0.0;
 
     const posAttr = wireMesh.geometry.attributes.position;
     const basePos = wireMesh.geometry.userData.basePos;
-    if (whipAmp > 0.002) {
-      const invT = 1.0 / thicknessBoost;
+    const invT = 1.0 / thicknessBoost;
+    const needsDeform = sagMag > 0.004 || whipAmp > 0.002 || tautVib > 0.001;
+
+    if (needsDeform) {
       for (let i = 0; i < posAttr.count; i++) {
         const bx = basePos[i * 3];
         const by = basePos[i * 3 + 1];
         const bz = basePos[i * 3 + 2];
-        const env = Math.sin(by * Math.PI);
-        const wave = Math.sin(by * Math.PI * 3.0 - fireAge * 48.0) * env * whipAmp * invT;
-        posAttr.setXYZ(i, bx + wave, by, bz);
+        const env = Math.sin(by * Math.PI); // 0 at winch & anchor, 1 at midpoint
+
+        // Gravity catenary curve (4 * t * (1 - t))
+        const cat = 4.0 * by * (1.0 - by) * sagMag;
+        let dx = _localDown.x * cat;
+        let dz = _localDown.z * cat;
+
+        // 3D corkscrew whip wave racing from hip to anchor right after launch!
+        if (whipAmp > 0.002) {
+          const ph = by * Math.PI * 3.5 - fireAge * 52.0;
+          const amp = env * whipAmp;
+          dx += Math.sin(ph) * amp;
+          dz += Math.cos(ph * 1.15) * amp * 0.65;
+        }
+
+        // High-frequency steel string vibration under heavy centrifugal load!
+        if (tautVib > 0.001) {
+          const vib = Math.sin(by * Math.PI * 5.0 + time * 95.0) * env * tautVib;
+          dx += vib;
+          dz -= vib * 0.5;
+        }
+
+        posAttr.setXYZ(i, bx + dx * invT, by, bz + dz * invT);
       }
       posAttr.needsUpdate = true;
-    } else if (wireMesh.userData.wasWhipping) {
+    } else if (wireMesh.userData.wasDeformed) {
       posAttr.array.set(basePos);
       posAttr.needsUpdate = true;
     }
-    wireMesh.userData.wasWhipping = whipAmp > 0.002;
+    wireMesh.userData.wasDeformed = needsDeform;
 
-    anchorMesh.position.copy(_anchorPos);
-    anchorMesh.lookAt(
-      _anchorPos.x + _wireDir.x,
-      _anchorPos.y + _wireDir.y,
-      _anchorPos.z + _wireDir.z
-    );
+    // 5. Flying Anchor Piton + Snap-Open 4 Prongs on Embed!
+    _tipPos.copy(origin).addScaledVector(_wireDir, dist);
+    anchorMesh.position.copy(_tipPos);
+    anchorMesh.lookAt(_tipPos.x + _wireDir.x, _tipPos.y + _wireDir.y, _tipPos.z + _wireDir.z);
 
+    const prongs = anchorMesh.userData.prongs;
+    if (prongs) {
+      // Aerodynamically folded tight in flight (-0.12), snap wide open (-0.78) on embed!
+      const openAngle = landed
+        ? THREE.MathUtils.lerp(-0.12, -0.78, Math.min(1, (fireAge - launchDur) / 0.09))
+        : -0.12;
+      for (let i = 0; i < prongs.length; i++) {
+        prongs[i].rotation.y = openAngle;
+      }
+    }
+
+    // 6. Hip Winch Firing Muzzle Flash
+    if (muzzleMesh && muzzleMat) {
+      if (fireAge < 0.14) {
+        const mp = 1.0 - fireAge / 0.14;
+        muzzleMesh.visible = true;
+        muzzleMesh.scale.set(0.75 + mp * 0.65, 0.75 + mp * 0.65, 0.6 + mp * 0.9);
+        muzzleMat.opacity = mp * 0.85;
+      } else {
+        muzzleMesh.visible = false;
+      }
+    }
+
+    // 7. Crisp Impact Ring right when piton embeds!
     const sparkRing = anchorMesh.userData.sparkRing;
     if (sparkRing) {
-      if (fireAge < 0.22) {
+      const impactAge = fireAge - launchDur;
+      if (impactAge >= 0 && impactAge < 0.24) {
         sparkRing.visible = true;
-        sparkRing.scale.setScalar(0.8 + fireAge * 4.6);
-        anchorGlowMat.opacity = Math.max(0, 1.0 - fireAge / 0.22);
+        sparkRing.scale.setScalar(0.85 + impactAge * 6.5);
+        anchorGlowMat.opacity = Math.max(0, 1.0 - impactAge / 0.24);
       } else {
         sparkRing.visible = false;
       }
@@ -765,7 +965,32 @@ export function createScoutModel(scene, texLib = {}) {
     bladeGlintMat.emissiveIntensity += (glintTarget - bladeGlintMat.emissiveIntensity) * poseLerp;
     bladeGlintMat.emissive.setHex(isOverdrive ? 0xffd24a : 0x7adfff);
 
-    // Voxel Gas Boost Plume & Turbine Spin (Overdrive = supercharged golden-cyan flame!)
+    // High-speed aerodynamic blade vapor trails (> 90 km/h = 25 m/s!)
+    const bladeTrailTarget =
+      activeWeapon === 0 && (totalSpd > 25 || isSpinning || slashTimer > 0)
+        ? Math.min(0.58, (totalSpd - 20) * 0.014 + (slashTimer > 0 ? 0.35 : 0) + (isOverdrive ? 0.25 : 0))
+        : 0;
+    bladeTrailMat.opacity += (bladeTrailTarget - bladeTrailMat.opacity) * poseLerp;
+    bladeTrailMat.color.setHex(isOverdrive ? 0xffe285 : 0x9cf0ff);
+
+    // Live hip gas canister pressure LED bar (cyan -> amber -> pulsing red when low!)
+    const gasRatio = THREE.MathUtils.clamp((P.gas || 0) / Math.max(1, P.maxGas || 100), 0.04, 1.0);
+    for (let gi = 0; gi < gasGaugeBars.length; gi++) {
+      gasGaugeBars[gi].scale.z = gasRatio;
+    }
+    if (gasRatio < 0.22) {
+      gasGaugeMat.color.setHex(Math.sin(time * 18) > 0 ? 0xff3b5c : 0x55111c);
+    } else if (isOverdrive) {
+      gasGaugeMat.color.setHex(0xffd24a);
+    } else {
+      gasGaugeMat.color.setHex(0x38d9ff);
+    }
+
+    // Spin hip wire winch drums actively while wires are deployed / reeling in!
+    if (winchDrumL && P.wireL?.active) winchDrumL.rotation.x += safeDt * (18 + totalSpd * 0.6);
+    if (winchDrumR && P.wireR?.active) winchDrumR.rotation.x += safeDt * (18 + totalSpd * 0.6);
+
+    // Counter-rotating ODM Turbine + Mach Boost Plume + Side Attitude-Control Thrusters!
     const isBoosting = !!(
       (state.keys && state.keys['Space'] && P.gas > 0.5 && (isAir || isWireActive)) ||
       isSpinning ||
@@ -774,16 +999,18 @@ export function createScoutModel(scene, texLib = {}) {
       (isAir && totalSpd > 38)
     );
     boostBlend += ((isBoosting ? 1.0 : 0.0) - boostBlend) * (1 - Math.exp(-14 * safeDt));
-    turbineFan.rotation.z += safeDt * (4.0 + boostBlend * (isOverdrive ? 68.0 : 42.0));
+    const rotorSpd = 4.0 + boostBlend * (isOverdrive ? 72.0 : 46.0);
+    turbineFan.rotation.z += safeDt * rotorSpd;
+    turbineFanInner.rotation.z -= safeDt * rotorSpd * 1.35;
     jetOuterMat.color.setHex(isOverdrive ? 0xffb830 : isDodging ? 0x5efce8 : 0x38d8ff);
     if (boostBlend > 0.04) {
       gasJetGroup.visible = true;
       const flicker = 0.85 + Math.sin(time * 55.0) * 0.15;
-      const odScale = isOverdrive ? 1.45 : isDodging ? 1.35 : 1.0;
+      const odScale = isOverdrive ? 1.48 : isDodging ? 1.35 : 1.0;
       gasJetGroup.scale.set(
-        (0.7 + boostBlend * 0.45) * (isOverdrive ? 1.25 : 1.0),
-        (0.7 + boostBlend * 0.45) * (isOverdrive ? 1.25 : 1.0),
-        boostBlend * (0.9 + Math.min(0.65, totalSpd * 0.014)) * flicker * odScale
+        (0.75 + boostBlend * 0.45) * (isOverdrive ? 1.25 : 1.0),
+        (0.75 + boostBlend * 0.45) * (isOverdrive ? 1.25 : 1.0),
+        boostBlend * (0.9 + Math.min(0.68, totalSpd * 0.015)) * flicker * odScale
       );
       jetOuterMat.opacity = 0.62 * boostBlend;
       jetInnerMat.opacity = 0.94 * boostBlend;
@@ -791,17 +1018,62 @@ export function createScoutModel(scene, texLib = {}) {
       gasJetGroup.visible = false;
     }
 
+    // Side attitude thruster jets fire opposite to lateral bank / barrel-roll direction!
+    const bankRight =
+      (isDodging && P.dodgeRollDir > 0) || (isAir && state.keys && (state.keys['KeyD'] || state.keys['ArrowRight']));
+    const bankLeft =
+      (isDodging && P.dodgeRollDir < 0) || (isAir && state.keys && (state.keys['KeyA'] || state.keys['ArrowLeft']));
+    const sideFlicker = 0.8 + Math.sin(time * 62) * 0.2;
+    if (bankRight && (P.gas > 0.5 || isOverdrive)) {
+      sideJetL.visible = true;
+      sideJetL.scale.set(1, sideFlicker * (isDodging ? 1.45 : 0.9), 1);
+      sideJetMatL.opacity = isDodging ? 0.85 : 0.48;
+    } else {
+      sideJetL.visible = false;
+    }
+    if (bankLeft && (P.gas > 0.5 || isOverdrive)) {
+      sideJetR.visible = true;
+      sideJetR.scale.set(1, sideFlicker * (isDodging ? 1.45 : 0.9), 1);
+      sideJetMatR.opacity = isDodging ? 0.85 : 0.48;
+    } else {
+      sideJetR.visible = false;
+    }
+
     if (root.visible) {
       root.updateMatrixWorld(true);
       winchL.getWorldPosition(_origL);
       winchR.getWorldPosition(_origR);
-      updateWireVisual(P.wireL, _origL, wireMeshL, anchorMeshL, time);
-      updateWireVisual(P.wireR, _origR, wireMeshR, anchorMeshR, time);
+      updateWireVisual(
+        P.wireL,
+        _origL,
+        wireMeshL,
+        wireMatL,
+        anchorMeshL,
+        muzzleFlashL,
+        muzzleFlashMatL,
+        time,
+        totalSpd,
+        isOverdrive
+      );
+      updateWireVisual(
+        P.wireR,
+        _origR,
+        wireMeshR,
+        wireMatR,
+        anchorMeshR,
+        muzzleFlashR,
+        muzzleFlashMatR,
+        time,
+        totalSpd,
+        isOverdrive
+      );
     } else {
       wireMeshL.visible = false;
       wireMeshR.visible = false;
       anchorMeshL.visible = false;
       anchorMeshR.visible = false;
+      if (muzzleFlashL) muzzleFlashL.visible = false;
+      if (muzzleFlashR) muzzleFlashR.visible = false;
     }
   }
 

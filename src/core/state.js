@@ -105,6 +105,16 @@ export function createGameState() {
     revives: 0,
     squadDamage: 0,
     defeatReason: null, // null | 'devoured' | 'slain'
+    style: {
+      points: 0, // 0..700 (D, C, B, A, S, SS, SSS)
+      combo: 0,
+      maxCombo: 0,
+      peakRank: 'D',
+      decayTimer: 0,
+      lastAction: '',
+    },
+    finishCamTimer: 0,
+    finishCamTarget: null,
     hitstop: 0,
     slowMoTimer: 0,
     impactTimer: 0,

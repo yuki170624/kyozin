@@ -195,6 +195,9 @@ function startGame(stageOverride = null) {
   state.revives = 0;
   state.squadDamage = 0;
   state.defeatReason = null;
+  state.style = { points: 0, combo: 0, maxCombo: 0, peakRank: 'D', decayTimer: 0, lastAction: '' };
+  state.finishCamTimer = 0;
+  state.finishCamTarget = null;
   state.hitstop = 0;
   state.slowMoTimer = 0;
   state.screenShake = 0;
@@ -553,7 +556,22 @@ function update(rawDt) {
     return;
   }
 
-  const timeScale = state.slowMoTimer > 0 ? 0.28 : 1.0;
+  if (state.finishCamTimer > 0) state.finishCamTimer = Math.max(0, state.finishCamTimer - rawDt);
+
+  // Smooth AAA Style Rank decay when out of action
+  if (state.style && state.style.points > 0) {
+    if (state.style.decayTimer > 0) {
+      state.style.decayTimer = Math.max(0, state.style.decayTimer - rawDt);
+    } else {
+      state.style.points = Math.max(0, state.style.points - rawDt * 34);
+      if (state.style.points <= 0.5) {
+        state.style.points = 0;
+        state.style.combo = 0;
+      }
+    }
+  }
+
+  const timeScale = state.finishCamTimer > 0 ? 0.20 : state.slowMoTimer > 0 ? 0.28 : 1.0;
   if (state.slowMoTimer > 0) state.slowMoTimer = Math.max(0, state.slowMoTimer - rawDt);
   const dt = rawDt * timeScale;
   const pDt = state.slowMoTimer > 0 ? rawDt * 0.72 : rawDt;
@@ -599,7 +617,10 @@ function update(rawDt) {
   const spdKmh = Math.hypot(state.player.vx, state.player.vy, state.player.vz) * 3.6;
   if (spdKmh > state.topSpeedKmh) state.topSpeedKmh = spdKmh;
 
-  const gasActive = !!(state.keys['Space'] && state.player.gas > 0.5 && (!state.player.onGround || state.player.wireL.active || state.player.wireR.active));
+  const gasActive = !!(
+    (state.keys['Space'] && state.player.gas > 0.5 && (!state.player.onGround || state.player.wireL.active || state.player.wireR.active)) ||
+    state.player.ultTimer > 0
+  );
   AudioFX.updateContinuous(spdKmh, gasActive);
   hud.updateHUD(state, spdKmh, camera);
 }
@@ -637,8 +658,8 @@ function animate() {
       speed: speedNorm,
       speedNorm,
       damage: state.damageFlash,
-      slowMo: state.slowMoTimer > 0 ? 1.0 : 0.0,
-      impact: state.impactTimer > 0 ? 1.0 : 0.0,
+      slowMo: state.slowMoTimer > 0 || state.finishCamTimer > 0 ? 1.0 : 0.0,
+      impact: state.impactTimer > 0 ? 1.0 : state.player.ultTimer > 0 ? 0.35 : 0.0,
       time: state.elapsedTime,
     });
   } else {

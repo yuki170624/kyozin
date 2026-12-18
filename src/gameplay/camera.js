@@ -160,13 +160,15 @@ export function updateCamera(rawDt, state, camera) {
     }
   }
 
-  // 2b. Speed-Responsive Dynamic FOV (72° at rest -> 100° at 185+ km/h!)
+  // 2b. Speed-Responsive Dynamic FOV (72° at rest -> 104°+ during Overdrive!)
   const speedNorm = THREE.MathUtils.clamp((spdKmh - 18) / 165, 0, 1);
-  let targetFov = 72 + speedNorm * 28;
+  let targetFov = 72 + speedNorm * 26;
   if (state.keys['Space'] && P.gas > 0.5 && !P.onGround) targetFov += 3.5;
+  if (P.ultTimer > 0) targetFov += 6.0;
   if (P.spiralTimer > 0) targetFov += 5.0;
-  if (state.slowMoTimer > 0) targetFov -= 4.5;
-  targetFov = THREE.MathUtils.clamp(targetFov, 66, 104);
+  if (P.dodgeTimer > 0) targetFov += 3.0;
+  if (state.slowMoTimer > 0) targetFov -= 5.0;
+  targetFov = THREE.MathUtils.clamp(targetFov, 64, 108);
 
   state.camFov = THREE.MathUtils.lerp(state.camFov, targetFov, 1 - Math.exp(-7.2 * dt));
 
@@ -193,6 +195,13 @@ export function updateCamera(rawDt, state, camera) {
   if (P.wallRunning) {
     const wallDot = P.wallNormal.x * _right.x + P.wallNormal.z * _right.z;
     targetRoll = wallDot >= 0 ? -0.12 : 0.12;
+  }
+  if (P.dodgeTimer > 0 && P.dodgeRollDir) {
+    targetRoll += -P.dodgeRollDir * 0.13;
+  }
+  // Cinematic slow-orbit sweep during Final Boss Kill Finish!
+  if (state.finishCamTimer > 0) {
+    state.camYaw += dt * 0.72;
   }
   state.camRoll = THREE.MathUtils.lerp(state.camRoll, targetRoll, 1 - Math.exp(-6.8 * dt));
 

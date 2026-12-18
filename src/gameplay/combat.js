@@ -142,6 +142,33 @@ function playSound(audio, ...names) {
   }
 }
 
+const STYLE_RANK_ORDER = ['D', 'C', 'B', 'A', 'S', 'SS', 'SSS'];
+function computeStyleRankLetter(pts) {
+  if (pts >= 640) return 'SSS';
+  if (pts >= 510) return 'SS';
+  if (pts >= 375) return 'S';
+  if (pts >= 255) return 'A';
+  if (pts >= 155) return 'B';
+  if (pts >= 70) return 'C';
+  return 'D';
+}
+
+function addStylePoints(state, pts, actionLabel = '', addCombo = true) {
+  const st = state?.style;
+  if (!st) return;
+  st.points = Math.min(760, (st.points || 0) + pts);
+  st.decayTimer = 4.8;
+  if (actionLabel) st.lastAction = actionLabel;
+  if (addCombo) {
+    st.combo = (st.combo || 0) + 1;
+    if (st.combo > (st.maxCombo || 0)) st.maxCombo = st.combo;
+  }
+  const curRank = computeStyleRankLetter(st.points);
+  if (STYLE_RANK_ORDER.indexOf(curRank) > STYLE_RANK_ORDER.indexOf(st.peakRank || 'D')) {
+    st.peakRank = curRank;
+  }
+}
+
 // ============================================================================
 // Part Helpers (shared cleanly with HUD lock-on & ODM wires)
 // ============================================================================
@@ -922,7 +949,7 @@ function killTitan(t, hitPos, state, deps) {
     state.lockState.titan = null;
   }
 
-  // Boss HUD update (keep active if another boss remains in Twin Colossi Raid!)
+  // Boss HUD update (keep active if another boss remains in Twin/Trinity Raid!)
   if (t.isBoss) {
     const anyBossLeft = state.titans.some((other) => other.alive && other.isBoss);
     if (anyBossLeft) {
@@ -930,8 +957,18 @@ function killTitan(t, hitPos, state, deps) {
     } else {
       deps.ui?.hideBossHUD?.();
       if (deps.audio) deps.audio.bossActive = false;
+      // AAA Cinematic Slow-Motion Final Boss Kill Finish!
+      state.finishCamTimer = 1.45;
+      state.camZoomOffset = -1.6;
+      state.screenShake = Math.max(state.screenShake, 0.95);
+      deps.ui?.triggerImpactFrame?.(110, state);
+      deps.ui?.flashOverlay?.('fx-crit', 420, 0.85);
     }
+    addStylePoints(state, 160, 'COLOSSUS SLAIN', true);
+  } else {
+    addStylePoints(state, 80, 'TITAN SLAIN', true);
   }
+  deps.ui?.triggerHitMarker?.('crit');
 
   const deathPos = hitPos ? hitPos.clone() : getPartWorldPos(t, 'nape');
   deps.vfx?.spawnTitanDeathBurst?.(deathPos, t.sc);
@@ -982,6 +1019,8 @@ function applyPartBreak(t, partKey, pos, state, deps) {
   state.hitstop = Math.max(state.hitstop, 0.05);
   state.screenShake = Math.max(state.screenShake, 0.55);
   state.player.ult = Math.min(100, state.player.ult + 15);
+  deps.ui?.triggerHitMarker?.('crit');
+  addStylePoints(state, 110, partKey === 'armor' ? 'ARMOR SHATTER' : 'PART BREAK', true);
 }
 
 function detonateThunderSpear(sp, state, deps) {
@@ -1066,6 +1105,8 @@ function detonateThunderSpear(sp, state, deps) {
 
   if (hitAny) {
     P.ult = Math.min(100, P.ult + 14);
+    deps.ui?.triggerHitMarker?.('crit');
+    addStylePoints(state, 75, 'THUNDER SPEAR', true);
   }
 }
 
@@ -1165,6 +1206,7 @@ function strikeTitanPart(t, partKey, hitPos, state, deps, options = {}) {
       playSound(deps.audio, 'wireAnchor', 'slash');
       deps.ui?.popDmg?.(hitPos, `硬質化ガード! ${chip}`, 'cyan', deps.camera);
       deps.ui?.spawnOno?.('ガキン!!', 'cyan', 54, 38);
+      deps.ui?.triggerHitMarker?.('deflect');
       deps.ui?.addKillfeed?.('⚠ うなじ硬質化ガード中!! 脚部破壊か雷槍[2]で崩せ!!');
       P.bladeDur = Math.max(0, P.bladeDur - 10);
       state.screenShake = Math.max(state.screenShake, 0.25);
@@ -1181,6 +1223,7 @@ function strikeTitanPart(t, partKey, hitPos, state, deps, options = {}) {
       playSound(deps.audio, 'wireAnchor', 'slash');
       deps.ui?.popDmg?.(hitPos, `弾かれた! ${chip}`, 'white', deps.camera);
       deps.ui?.spawnOno?.('ガキン!!', 'white', 54, 38);
+      deps.ui?.triggerHitMarker?.('deflect');
       deps.ui?.addKillfeed?.('⚠ 弾かれた!! 雷槍[2]で装甲を砕くか高速で脚を斬れ!!');
       P.bladeDur = Math.max(0, P.bladeDur - 10);
       state.screenShake = Math.max(state.screenShake, 0.28);
@@ -1251,6 +1294,8 @@ function strikeTitanPart(t, partKey, hitPos, state, deps, options = {}) {
 
       deps.ui?.triggerImpactFrame?.(65, state);
       deps.ui?.flashOverlay?.('fx-crit', 260, 0.65);
+      deps.ui?.triggerHitMarker?.('crit');
+      addStylePoints(state, Math.round(75 + speedMul * 14), spdKmh >= 160 ? 'SONIC CLEAVE' : 'NAPE CLEAVE', true);
       deps.ui?.popDmg?.(
         hitPos,
         `完全切断 ${finalDmg} (x${speedMul.toFixed(1)})!!`,
@@ -1265,6 +1310,8 @@ function strikeTitanPart(t, partKey, hitPos, state, deps, options = {}) {
       deps.vfx?.spawnSlashArc?.(hitPos, slashDir, isSlowHit ? 0x9fb3cc : 0x38e8ff, isSlowHit ? 2.4 : 3.5, 'single');
       deps.vfx?.spawnHitSparks?.(hitPos, isSlowHit ? 0xaaaaaa : 0xffd600, isSlowHit ? 8 : 16);
       playSound(deps.audio, isSlowHit ? 'wireAnchor' : 'hit', 'slash');
+      deps.ui?.triggerHitMarker?.(isSlowHit ? 'deflect' : 'normal');
+      addStylePoints(state, isSlowHit ? 12 : 42, isSlowHit ? 'SHALLOW' : 'NAPE SLASH', !isSlowHit);
       deps.ui?.popDmg?.(
         hitPos,
         isSlowHit ? `速度不足 ${finalDmg}` : `${finalDmg} (x${speedMul.toFixed(1)})`,
@@ -1313,6 +1360,8 @@ function strikeTitanPart(t, partKey, hitPos, state, deps, options = {}) {
   );
   deps.vfx?.spawnHitSparks?.(hitPos, isSlowHit ? 0x99aabb : 0xffaa33, isSlowHit ? 8 : 18);
   playSound(deps.audio, isSlowHit ? 'wireAnchor' : 'legCut', 'slash');
+  deps.ui?.triggerHitMarker?.(isSlowHit ? 'deflect' : isHighSpeedHit ? 'crit' : 'normal');
+  addStylePoints(state, isSlowHit ? 10 : isHighSpeedHit ? 56 : 30, isHighSpeedHit ? 'SONIC LIMB CUT' : 'LIMB SLASH', !isSlowHit);
   deps.ui?.popDmg?.(
     hitPos,
     isSlowHit
@@ -1691,6 +1740,7 @@ export function triggerEvade(state, camera, deps = {}) {
     state.camZoomOffset = -1.1;
 
     playSound(deps.audio, 'justEvade', 'evade', 'ult');
+    addStylePoints(state, 105, 'JUST EVADE', true);
     deps.ui?.flashOverlay?.('fx-flash', 240, 0.42);
     deps.ui?.showBanner?.('JUST EVADE!!', '巨人の手を見切った!! 反撃加速チャンス!!', 1350);
     deps.ui?.spawnOno?.('見切った!!', 'cyan', 50, 32);
@@ -1787,7 +1837,7 @@ export function cycleLockOn(state, deps = {}) {
   return state.lockState.active;
 }
 
-export function damagePlayer(amt, state, deps = {}) {
+export function damagePlayer(amt, state, deps = {}, sourcePos = null) {
   const P = state.player;
   if (state.appState !== 'playing' || P.invuln > 0) return false;
 
@@ -1795,6 +1845,28 @@ export function damagePlayer(amt, state, deps = {}) {
   const taken = Math.max(1, Math.round(amt * (1 - defRed)));
   P.hp = Math.max(0, P.hp - taken);
   P.invuln = 0.85;
+
+  // Style rank drops on taking a hit (raises combat stakes!)
+  if (state.style) {
+    state.style.points = Math.max(0, (state.style.points || 0) - 140);
+    state.style.combo = 0;
+    state.style.lastAction = 'HIT TAKEN';
+  }
+
+  // 3D Directional Damage Indicator Arc on Center Reticle!
+  if (sourcePos && deps.ui?.triggerDamageDirection) {
+    const dx = sourcePos.x - P.x;
+    const dz = sourcePos.z - P.z;
+    if (dx * dx + dz * dz > 0.01) {
+      const camFwdX = -Math.sin(state.camYaw);
+      const camFwdZ = -Math.cos(state.camYaw);
+      const camRgtX = Math.cos(state.camYaw);
+      const camRgtZ = -Math.sin(state.camYaw);
+      const fwdDot = dx * camFwdX + dz * camFwdZ;
+      const rgtDot = dx * camRgtX + dz * camRgtZ;
+      deps.ui.triggerDamageDirection(Math.atan2(rgtDot, fwdDot));
+    }
+  }
 
   state.damageFlash = 1.0;
   state.screenShake = Math.max(state.screenShake, 0.72);
@@ -2285,7 +2357,7 @@ export function updateCombatEntities(dt, rawDt, state, camera, deps = {}) {
       if (!t.attackHitDone && P.invuln <= 0 && !P.downed) {
         if (checkTitanAttackHit3D(t, P.x, P.y + 1.0, P.z, 0.4)) {
           t.attackHitDone = true;
-          damagePlayer(t.atkDmg * 1.12, state, deps);
+          damagePlayer(t.atkDmg * 1.12, state, deps, t);
           const inv = 1 / (distXZ || 1);
           P.vx = dxP * inv * 26;
           P.vy = -24;
@@ -2423,7 +2495,7 @@ export function updateCombatEntities(dt, rawDt, state, camera, deps = {}) {
               P.wireL.active = false;
               P.wireR.active = false;
               P.hazard = { type: 'slammed', titan: null, timer: 0.72, maxTimer: 0.72, struggle: 0 };
-              damagePlayer(t.atkDmg * 1.15 * armMul, state, deps);
+              damagePlayer(t.atkDmg * 1.15 * armMul, state, deps, t);
               const inv = 1 / (distXZ || 1);
               P.vx = dxP * inv * 24;
               P.vy = -38;
@@ -2431,7 +2503,7 @@ export function updateCombatEntities(dt, rawDt, state, camera, deps = {}) {
               deps.ui?.showBanner?.('巨人の手ではたき落とされた!!', '手の軌道を見て [SHIFT+方向] で回転回避せよ!', 1350);
               deps.ui?.spawnOno?.('叩き落とし!!', 'red', 50, 34);
             } else {
-              damagePlayer(t.atkDmg * armMul, state, deps);
+              damagePlayer(t.atkDmg * armMul, state, deps, t);
               const inv = 1 / (distXZ || 1);
               P.vx += dxP * inv * 20;
               P.vy = Math.max(P.vy, 10);
@@ -2728,7 +2800,7 @@ export function updateCombatEntities(dt, rawDt, state, camera, deps = {}) {
 
     let hit = false;
     if (dPlayer <= b.r + 0.9) {
-      damagePlayer(b.dmg, state, deps);
+      damagePlayer(b.dmg, state, deps, b.mesh.position);
       hit = true;
     } else if (b.mesh.position.y <= 0.5) {
       hit = true;
@@ -2796,7 +2868,7 @@ export function updateCombatEntities(dt, rawDt, state, camera, deps = {}) {
           const dXZ = Math.hypot(P.x - spk.x, P.z - spk.z);
           if (dXZ <= spk.r + 0.65 && P.y <= curH + 0.6) {
             spk.hitPlayer = true;
-            damagePlayer(spk.dmg, state, deps);
+            damagePlayer(spk.dmg, state, deps, spk);
             P.vy = Math.max(P.vy, 19);
             deps.ui?.spawnOno?.('貫通!!', 'cyan', 50, 34);
           }

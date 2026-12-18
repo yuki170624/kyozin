@@ -510,6 +510,7 @@ export function showResultModal(victory, rank, state) {
       <div class="res-stat"><span class="rs-lbl">うなじ致命撃</span><b class="rs-val crimson">${state.crits} 回</b></div>
       <div class="res-stat"><span class="rs-lbl">ジャスト回避</span><b class="rs-val cyan">${state.justEvades} 回</b></div>
       <div class="res-stat"><span class="rs-lbl">最高飛行速度</span><b class="rs-val">${Math.round(state.topSpeedKmh)} KM/H</b></div>
+      <div class="res-stat"><span class="rs-lbl">最高スタイル / 最大コンボ</span><b class="rs-val gold">${state.style?.peakRank || 'D'} / ${state.style?.maxCombo || 0} HIT</b></div>
       <div class="res-stat"><span class="rs-lbl">味方蘇生 / 分隊連携</span><b class="rs-val cyan">${state.revives || 0}回 / ${Math.round(state.squadDamage || 0)} DMG</b></div>
     `;
   }

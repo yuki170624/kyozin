@@ -48,7 +48,32 @@ let lastRadarDrawMs = 0;
 let bannerTimer = null;
 let cutInTimer = null;
 let impactTimeout = null;
+let hitMarkerTimer = null;
+let hitDirTimer = null;
 const overlayTimers = new Map();
+
+const STYLE_TIERS = [
+  { min: 0, rank: 'D', label: 'DISPATCH', cls: 'st-D' },
+  { min: 70, rank: 'C', label: 'CRUISING', cls: 'st-C' },
+  { min: 155, rank: 'B', label: 'BLITZ', cls: 'st-B' },
+  { min: 255, rank: 'A', label: 'ACE SCOUT', cls: 'st-A' },
+  { min: 375, rank: 'S', label: 'SAVAGE', cls: 'st-S' },
+  { min: 510, rank: 'SS', label: 'SUPERSONIC', cls: 'st-SS' },
+  { min: 640, rank: 'SSS', label: 'APEX SLAYER', cls: 'st-SSS' },
+];
+
+export function getStyleTier(points = 0) {
+  let cur = STYLE_TIERS[0];
+  let nextMin = STYLE_TIERS[1].min;
+  for (let i = 0; i < STYLE_TIERS.length; i++) {
+    if (points >= STYLE_TIERS[i].min) {
+      cur = STYLE_TIERS[i];
+      nextMin = STYLE_TIERS[i + 1] ? STYLE_TIERS[i + 1].min : 760;
+    }
+  }
+  const pct = Math.max(0, Math.min(100, ((points - cur.min) / Math.max(1, nextMin - cur.min)) * 100));
+  return { ...cur, pct };
+}
 
 let bossHpPct = 100;
 let bossTrailPct = 100;
@@ -82,6 +107,10 @@ const uiCache = {
   retDist: '',
   sweetLbl: '',
   fpsText: '',
+  styleRank: '',
+  styleCombo: -1,
+  styleW: '',
+  styleAct: '',
   allyStatuses: ['', '', ''],
 };
 
@@ -283,10 +312,21 @@ export function initHUD(handlers = {}) {
           </div>
         </div>
       </div>
+      <div id="style-card" class="style-card">
+        <div class="style-top">
+          <span id="style-rank" class="style-rank st-D">D</span>
+          <div class="style-meta">
+            <span id="style-title" class="style-title">DISPATCH</span>
+            <span id="style-combo" class="style-combo">0 HIT</span>
+          </div>
+        </div>
+        <div class="style-track"><div id="style-bar-fill" class="style-bar-fill"></div></div>
+        <div id="style-action" class="style-action"></div>
+      </div>
       <div id="killfeed"></div>
     </div>
 
-    <!-- Center Precision Avionics ODM Reticle -->
+    <!-- Center Precision Avionics ODM Reticle + Hit Marker + 3D Damage Direction Arc -->
     <div id="odm-reticle">
       <svg class="reticle-svg" viewBox="0 0 120 120" aria-hidden="true">
         <path id="ret-l" class="ret-arc" d="M 43 27 A 36 36 0 0 0 43 93" />
@@ -297,6 +337,17 @@ export function initHUD(handlers = {}) {
         <line class="ret-tick" x1="69" y1="60" x2="76" y2="60" />
         <circle id="ret-dot" class="ret-dot" cx="60" cy="60" r="2.6" />
       </svg>
+      <svg id="hit-marker" class="hit-marker" viewBox="0 0 64 64" aria-hidden="true">
+        <line x1="14" y1="14" x2="25" y2="25" />
+        <line x1="50" y1="14" x2="39" y2="25" />
+        <line x1="14" y1="50" x2="25" y2="39" />
+        <line x1="50" y1="50" x2="39" y2="39" />
+      </svg>
+      <div id="hit-dir-ring" class="hit-dir-ring" aria-hidden="true">
+        <svg viewBox="0 0 180 180">
+          <path d="M 54 16 A 80 80 0 0 1 126 16" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" />
+        </svg>
+      </div>
       <div id="ret-dist" class="ret-dist"></div>
     </div>
 
@@ -499,6 +550,15 @@ export function initHUD(handlers = {}) {
   els.retL = document.getElementById('ret-l');
   els.retR = document.getElementById('ret-r');
   els.retDist = document.getElementById('ret-dist');
+  els.hitMarker = document.getElementById('hit-marker');
+  els.hitDirRing = document.getElementById('hit-dir-ring');
+
+  els.styleCard = document.getElementById('style-card');
+  els.styleRank = document.getElementById('style-rank');
+  els.styleTitle = document.getElementById('style-title');
+  els.styleCombo = document.getElementById('style-combo');
+  els.styleBar = document.getElementById('style-bar-fill');
+  els.styleAction = document.getElementById('style-action');
 
   els.sweetRing = document.getElementById('sweet-ring');
   els.sweetLabel = document.getElementById('sweet-label');
@@ -894,6 +954,28 @@ export function updateHUD(state, spdKmh, camera) {
     }
   }
 
+  // Real-time AAA Style Rank & Combo Meter
+  if (els.styleCard && state.style) {
+    const st = state.style;
+    const active = st.points > 1 || st.combo > 0;
+    els.styleCard.classList.toggle('active', active);
+    if (active) {
+      const tier = getStyleTier(st.points);
+      if (uiCache.styleRank !== tier.rank) {
+        uiCache.styleRank = tier.rank;
+        els.styleRank.textContent = tier.rank;
+        els.styleRank.className = `style-rank ${tier.cls}`;
+        els.styleTitle.textContent = tier.label;
+      }
+      if (uiCache.styleCombo !== st.combo) {
+        uiCache.styleCombo = st.combo;
+        els.styleCombo.textContent = `${st.combo} HIT`;
+      }
+      setWidthIfChanged(els.styleBar, 'styleW', `${Math.round(tier.pct)}%`);
+      setTextIfChanged(els.styleAction, 'styleAct', st.lastAction || '');
+    }
+  }
+
   // Vitality HP
   const hpCeil = Math.ceil(P.hp);
   const hpPct = Math.max(0, Math.min(100, (P.hp / Math.max(1, P.maxHp)) * 100));
@@ -1256,6 +1338,32 @@ export function popDmg(worldPos, text, cls = 'white', camera = null) {
 
   layer.appendChild(el);
   window.setTimeout(() => el.remove(), 740);
+}
+
+export function triggerHitMarker(tier = 'normal') {
+  if (!els.hitMarker) return;
+  els.hitMarker.classList.remove('active', 'crit', 'deflect');
+  void els.hitMarker.offsetWidth;
+  els.hitMarker.classList.add('active');
+  if (tier === 'crit') els.hitMarker.classList.add('crit');
+  else if (tier === 'deflect') els.hitMarker.classList.add('deflect');
+  if (hitMarkerTimer) window.clearTimeout(hitMarkerTimer);
+  hitMarkerTimer = window.setTimeout(() => {
+    els.hitMarker?.classList.remove('active', 'crit', 'deflect');
+  }, tier === 'crit' ? 240 : 150);
+}
+
+export function triggerDamageDirection(relAngleRad = 0) {
+  if (!els.hitDirRing) return;
+  const deg = (relAngleRad * 180) / Math.PI;
+  els.hitDirRing.style.transform = `translate(-50%, -50%) rotate(${deg.toFixed(1)}deg)`;
+  els.hitDirRing.classList.remove('active');
+  void els.hitDirRing.offsetWidth;
+  els.hitDirRing.classList.add('active');
+  if (hitDirTimer) window.clearTimeout(hitDirTimer);
+  hitDirTimer = window.setTimeout(() => {
+    els.hitDirRing?.classList.remove('active');
+  }, 560);
 }
 
 export function triggerImpactFrame(ms = 70, state = null) {
